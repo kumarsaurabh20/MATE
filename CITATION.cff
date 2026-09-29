@@ -4,7 +4,7 @@ message: >-
   below and record the version or commit used for your analysis.
 type: software
 title: "MATE: Multi-omics Analysis through Trajectory Embeddings"
-version: "3.0.0"
+version: "0.1"
 authors:
 - given-names: "Kumar Saurabh"
   family-names: "Singh"

@@ -1,4 +1,4 @@
-# MATE 3.0 example commands
+# MATE v0.1 example commands
 
 Run these commands from the MATE repository root unless stated otherwise.
 The bundled falcarindiol-layout example uses **synthetic data** and predefined
@@ -142,7 +142,7 @@ Consult the [input example](../examples/falcarindiol/README.md) and
 These entry points accept the same analysis arguments:
 
 ```bash
-python MATE_v3_0.py --help
+python MATE_v0_1.py --help
 python -m mate --help
 mate --help
 ```

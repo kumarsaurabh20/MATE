@@ -1,4 +1,4 @@
-# MATE v3.0 output columns
+# MATE v0.1 output columns
 
 This guide describes the current `mate/` implementation. Filenames below use
 `<prefix>` for `--outfile` (default `MATE`); `RNA` denotes transcriptomics and

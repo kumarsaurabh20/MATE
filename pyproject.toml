@@ -4,12 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mate-omics"
-version = "3.0.0"
+version = "0.1"
 description = "Multi-omics Analysis through Trajectory Embeddings"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+classifiers = ["Development Status :: 4 - Beta"]
 authors = [
     {name = "Kawtar Ait abdelouahd"},
     {name = "Wim Vriezen"},
@@ -41,7 +42,7 @@ Issues = "https://github.com/kumarsaurabh20/MATE/issues"
 include = ["mate", "mate.*"]
 
 [tool.setuptools]
-py-modules = ["MATE_v3_0"]
+py-modules = ["MATE_v0_1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

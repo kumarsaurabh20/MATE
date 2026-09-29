@@ -26,7 +26,7 @@ def main() -> None:
     output_dir = options.output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    command = [sys.executable, str(example_dir.parents[1] / "MATE_v3_0.py")]
+    command = [sys.executable, str(example_dir.parents[1] / "MATE_v0_1.py")]
     for modality in ["transcriptomics", "metabolomics"]:
         modules = pd.read_csv(example_dir / f"{modality}_modules.csv")
         database = output_dir / f"{modality}_modules.sqlite"

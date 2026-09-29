@@ -14,7 +14,7 @@ def get_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
             "then integrates their temporal behavior."
         )
     )
-    parser.add_argument("--version", action="version", version=f"MATE {__version__}")
+    parser.add_argument("--version", action="version", version=f"MATE v{__version__}")
 
     # Required dual-omics inputs
     parser.add_argument(

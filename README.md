@@ -1,4 +1,4 @@
-# MATE 3.0
+# MATE v0.1 (beta)
 
 **MATE - Multi-omics Feature Analysis through Trajectory Embeddings**
 
@@ -235,9 +235,10 @@ ordered trajectories, use `--trajectory_mode pseudotime` and omit
 python -m mate --help
 ```
 
-The script entry point is `python MATE_v3_0.py`, with the same analysis arguments
+The script entry point is `python MATE_v0_1.py`, with the same analysis arguments
 and output filenames as `python -m mate`. After installation, `mate` is also
-available as a command. Check the version with `python -m mate --version`.
+available as a command. Check the version with `python -m mate --version`, which
+prints `MATE v0.1`.
 
 See [example commands](docs/example_commands.md) for Conda setup, reference and
 pseudotime analyses, continuous trajectories, and output-directory handling.
@@ -369,7 +370,7 @@ python -m mate \
 
 # Output files
 
-See [docs/output_columns.md](docs/output_columns.md) for the current v3.0 column
+See [docs/output_columns.md](docs/output_columns.md) for the current v0.1 column
 definitions, units, mode-specific behavior, and lag sign convention.
 
 Output names vary slightly between development versions. Typical MATE outputs include the following classes of files.
@@ -753,7 +754,7 @@ available for separate MEANtools workflows.
 
 ```text
 MATE/
-├── MATE_v3_0.py          # Script launcher and function exports
+├── MATE_v0_1.py         # Script launcher and function exports
 ├── mate/
 │   ├── __init__.py      # Package version
 │   ├── __main__.py      # python -m mate
@@ -812,7 +813,7 @@ Keep command-line parsing in `cli.py`, workflow decisions in `pipeline.py`, and
 scientific calculations in their respective modules. Pass data and options
 explicitly between functions. Analysis modules should not import the CLI or the
 pipeline. Each module owns its imports, with no wildcard imports or shared global
-options. Functions are also available through `MATE_v3_0` for script-based imports.
+options. Functions are also available through `MATE_v0_1` for script-based imports.
 
 Run the regression and input-boundary tests with:
 
@@ -915,7 +916,7 @@ The long-term goal is to preserve one principle across all modes:
 Software citation metadata is provided in [CITATION.cff](CITATION.cff):
 
 > Singh, Kumar Saurabh, Ait abdelouahd, Kawtar, and Vriezen, Wim. MATE: Multi-omics Analysis through
-> Trajectory Embeddings. Version 3.0.0. Computer software.
+> Trajectory Embeddings. Version 0.1 (beta). Computer software.
 > https://github.com/kumarsaurabh20/MATE
 
 Record the version or commit used in your analysis. A release date and DOI can

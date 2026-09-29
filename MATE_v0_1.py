@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Script launcher and function exports for MATE v3.0.
+"""Script launcher and function exports for MATE v0.1.
 
 Implementation lives in the mate package. Functions are also available here;
 new code should import from the relevant mate module.

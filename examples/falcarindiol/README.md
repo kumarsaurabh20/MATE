@@ -43,7 +43,7 @@ embeddings). The optional continuous demonstration uses linear interpolation
 and 20 bootstrap resamples for a quick run. The example therefore also works
 with the minimal installation, `python -m pip install -e .`.
 
-The runner invokes the `MATE_v3_0.py` launcher. For custom analyses,
+The runner invokes the `MATE_v0_1.py` launcher. For custom analyses,
 use `python -m mate --help` and supply your own feature tables, metadata, and
 module databases. MATE's `--outfile` is a filename prefix; outputs are written
 in the current working directory. The runner sets that directory for you.

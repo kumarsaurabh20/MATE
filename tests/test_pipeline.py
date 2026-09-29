@@ -33,14 +33,14 @@ def test_pipeline_matches_original(scenario, input_factory, tmp_path, monkeypatc
         assert path.stat().st_size > 1000
 
 
-@pytest.mark.parametrize("command", [["-m", "mate"], ["MATE_v3_0.py"]])
+@pytest.mark.parametrize("command", [["-m", "mate"], ["MATE_v0_1.py"]])
 def test_cli_help(command):
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
         [sys.executable, *command, "--help"], cwd=root, capture_output=True, text=True
     )
     assert result.returncode == 0, result.stderr
-    assert "MATE v3.0.0:" in result.stdout
+    assert "MATE v0.1:" in result.stdout
     assert "--trajectory_mode {reference,pseudotime}" in result.stdout
     assert "--continuous_trajectory" in result.stdout
 
