@@ -270,6 +270,14 @@ def get_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--tsne_perplexity", default=30.0, type=float)
     parser.add_argument("--umap_neighbors", default=15, type=int)
     parser.add_argument("--umap_min_dist", default=0.10, type=float)
+    parser.add_argument(
+        "--interactive_umap", action="store_true",
+        help=(
+            "Also write a standalone interactive HTML UMAP "
+            "(<prefix>_interactive_umap.html) with linked trajectories and lag "
+            "partners. Enables the UMAP embedding. Requires plotly."
+        )
+    )
 
     # Lag-aware cross-omics comparison
     parser.add_argument(

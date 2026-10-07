@@ -338,6 +338,8 @@ def run_dual_omics_mode(options: argparse.Namespace) -> None:
         methods = ["umap", "tsne"]
     elif options.embedding_method in {"umap", "tsne"}:
         methods = [options.embedding_method]
+    if options.interactive_umap and "umap" not in methods:
+        methods.append("umap")
 
     for method in methods:
         try:
@@ -540,6 +542,16 @@ def run_dual_omics_mode(options: argparse.Namespace) -> None:
             scope=options.granger_scope,
             top_n=options.granger_top_n,
         )
+
+    # Optional interactive, lag-aware UMAP page built from the tables written above.
+    if options.interactive_umap:
+        try:
+            from .interactive_umap import write_interactive_umap
+
+            html_path = write_interactive_umap(prefix=output_prefix, method="umap")
+            print(f"Saved interactive UMAP: {html_path}")
+        except Exception as exc:
+            print(f"WARNING: interactive UMAP failed: {exc}")
 
     print("\nDual-omics MATE analysis complete.")
     print(
