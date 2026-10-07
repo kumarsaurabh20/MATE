@@ -478,6 +478,26 @@ RelationshipType
 
 Additional trajectory and coherence information may also be included.
 
+## Interactive UMAP (optional)
+
+`--interactive_umap` writes a standalone HTML file, `<prefix>_interactive_umap.html`,
+built from the tables MATE already produces. Click a module in the UMAP to see its
+trajectory, its best lag partner (as measured and shifted by the lag), and the modules
+closest to it in the embedding. The page can be colored by modality, condition,
+trajectory pattern or lag. Positive lag means transcriptomics leads.
+
+```bash
+python -m pip install -e ".[umap,interactive]"
+python -m mate ... --interactive_umap
+```
+
+The flag enables the UMAP embedding if it is not already selected, and needs
+`plotly` (the `interactive` extra). The page can also be rebuilt from existing outputs:
+
+```bash
+python -m mate.interactive_umap --prefix MATE --method umap
+```
+
 ---
 
 # Experimental design recommendations
