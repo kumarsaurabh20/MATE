@@ -24,6 +24,16 @@ Instead of immediately correlating every transcript with every metabolite, MATE:
 
 The central idea is that **temporal behavior is itself an informative multi-omics feature**.
 
+For experiments with multiple matched treatments or other contexts,
+`--cross_time_covariance` adds complementary covariance and Pearson comparisons
+across contexts at every admissible RNA/MET time combination. It retains the
+complete observed-time matrix, independent best-coordinate rankings and
+exploratory reciprocal ranks. Existing trajectory similarity remains available
+and unchanged. The default requires three matched contexts and tests MET time
+greater than or equal to RNA time. See the [method and interpretation guide](docs/cross_time_covariance.md),
+[commands](docs/example_commands.md#cross-time-covariance-across-matched-contexts)
+and [output columns](docs/output_columns.md#cross-time-context-associations).
+
 MATE therefore asks:
 
 > Do independently derived transcriptomic and metabolomic modules show compatible temporal responses, and does allowing a biologically plausible delay improve their agreement?
@@ -222,8 +232,8 @@ python -m mate \
   --metadata new_fungal_pheno.txt \
   --trajectory_mode reference --reference_condition Mock \
   --n_timepoints 3 --time_values "12,24,48" \
-  --embedding_method both --stratify_by condition \
-  --trajectory_metric effect_size --effect_size_threshold 0.5 \
+  --embedding_method umap --stratify_by condition \
+  --trajectory_metric delta --trajectory_flat_threshold 0.1 \
   -dr 25 -o MATE
 ```
 
@@ -293,9 +303,33 @@ Example:
 
 ```text
 --stratify_by condition
---trajectory_metric effect_size
---effect_size_threshold 0.5
+--trajectory_metric delta
+--trajectory_flat_threshold 0.1
 ```
+
+Mean responses are now the default. Replicates are averaged, and reference mode
+subtracts the matched control mean at each time point. These mean-response
+values drive transition labels, embeddings and lag comparisons.
+
+Opt in to variance-standardized treatment responses with:
+
+```text
+--replicate_variability --effect_size_threshold 0.5
+```
+
+This is equivalent to the existing `--trajectory_metric effect_size`; use one
+of these selectors. It divides each treatment–reference difference by the pooled
+replicate SD, so changing replicate variability can change the entire trajectory
+and its estimated lag. In pseudotime mode, profiles always remain timepoint
+means; the opt-in standardizes adjacent transition statistics only.
+
+Transition labels never filter the all-pairs lag search. The flat threshold
+controls labels only; set `--trajectory_flat_threshold 0` to label every nonzero
+mean change. Means and standardized effects describe different quantities.
+For example, increasing metabolite means can have decreasing standardized
+effects when replicate SD increases. Earlier runs that omitted the metric used
+`effect_size`; reproduce them by selecting it explicitly. Existing result files
+are not converted automatically.
 
 ## Module/network selection
 
@@ -307,10 +341,15 @@ Example:
 
 ```text
 --embedding_method none
+--embedding_method pca
 --embedding_method umap
 --embedding_method tsne
 --embedding_method both
 ```
+
+Minimal output uses one method: `pca`, `umap` (the default), or `tsne`.
+`none` remains a legacy alias for PCA. `both` requires `--full_output`, which
+retains PCA plus the selected nonlinear embedding(s).
 
 Common embedding controls in development versions include:
 
@@ -325,10 +364,64 @@ Common embedding controls in development versions include:
 ## Output
 
 ```text
--o MATE
+--output_dir results/my_analysis -o MATE
 ```
 
-sets the output prefix.
+creates `results/my_analysis` if needed and writes all analysis outputs there,
+with filenames beginning `MATE`. `--outfile` (`-o`) controls the filename
+prefix, while `--output_dir` (also `--outdir` or `--output-dir`) selects the
+directory. If omitted, outputs go to the current working directory. Input
+paths remain relative to the directory where you run MATE.
+
+MATE validates input paths before starting the analysis and suggests nearby
+filenames for typos. Expected input and file access failures produce concise
+errors; add `--debug` for the full traceback. See the
+[troubleshooting guide](docs/example_commands.md#input-errors-and-troubleshooting).
+
+Output selection applies globally to all supported experimental designs: matched
+reference/control comparisons and ordered-time/pseudotime trajectories, with or
+without continuous fitting. By default, MATE saves only:
+
+- `<prefix>_cross_omics_lag_all_pairs.csv`;
+- `<prefix>_continuous_lag_all_pairs.csv`, when continuous fitting runs (automatic in pseudotime mode);
+- `<prefix>_RNA_trajectory_descriptors.csv` and `<prefix>_MET_trajectory_descriptors.csv`;
+- one embedding coordinate CSV and its plot, selected by `--embedding_method`.
+
+This is five files without continuous fitting and six files with continuous
+fitting, regardless of experimental design. Pseudotime mode enables continuous
+fitting automatically; reference mode enables it with `--continuous_trajectory`.
+The embedding uses observed trajectories unless `--continuous_embedding` selects
+fitted curves instead.
+
+Add `--full_output` (also `--full-output`) to save all intermediate exports,
+continuous descriptors, ranked-pair tables, QC reports, pattern summaries/count
+plots, fitted-curve tables, and per-pair diagnostic plots. Full output retains
+PCA plus requested nonlinear methods and can additionally save continuous
+embeddings. `--granger` requires `--full_output` to retain its extra results.
+The numerical lag results do not depend on the output mode.
+
+Lag discovery is synchronous-first by default. A positive zero-lag similarity
+of at least 0.80 retains the synchronous association; other pairs proceed to
+the configured lag search. Set `--synchronous_similarity_threshold` to adjust
+that threshold, or `--lag_search exhaustive` to test every configured shift.
+The default `--lag_direction transcript_leads` searches positive lags, where
+RNA(t) aligns with MET(t + lag). Use `--lag_direction both` to include
+metabolite-leading shifts. Both search settings are recorded in the output.
+Discrete comparisons center each aligned overlap and require three measured
+positions. With only three observed times, interpolation can explore nonzero
+alignments, while discrete nonzero shifts lack enough aligned measurements.
+
+Continuous lag results retain the unpenalized optimum under that policy and separately
+report an overlap-aware supported candidate. Defaults require 70% temporal
+coverage, a 0.05 improvement over full-window lag zero, and four observed time
+positions per omics layer. These are configurable screening rules, not a
+significance test. Full output adds candidate-level audit and supported-ranking
+tables; continuous diagnostic plots use the supported ranking. See the
+[method, columns, and simulation benchmark](docs/overlap_aware_lags.md).
+
+Changing output mode does not remove files from previous runs. Use a fresh
+`--output_dir` for a clean minimal result set. The complete file and column
+reference is in [docs/output_columns.md](docs/output_columns.md).
 
 ---
 
@@ -362,8 +455,8 @@ python -m mate \
   --metadata new_fungal_pheno.txt \
   --trajectory_mode reference --reference_condition Mock \
   --n_timepoints 3 --time_values "12,24,48" \
-  --embedding_method both --stratify_by condition \
-  --trajectory_metric effect_size --effect_size_threshold 0.5 \
+  --embedding_method umap --stratify_by condition \
+  --trajectory_metric delta --trajectory_flat_threshold 0.1 \
   -dr 25 -o MATE
 ```
 ---
@@ -744,7 +837,7 @@ Core dependencies are declared in `pyproject.toml`. Optional extras are:
 - `dev`: the pytest test runner.
 
 For a minimal installation, use `python -m pip install -e .` and choose
-`--embedding_method none` or `tsne`. The SQLite reader lives in `mate/io.py` and
+`--embedding_method pca` or `tsne`. The SQLite reader lives in `mate/io.py` and
 does not require `gizmos.py`, RDKit, or NetworkX. The original `gizmos.py` remains
 available for separate MEANtools workflows.
 

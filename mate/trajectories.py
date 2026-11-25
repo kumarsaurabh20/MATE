@@ -270,14 +270,14 @@ def calculate_trajectory_descriptors(
     n_timepoints: int = 0,
     flat_threshold: float = 0.10,
     stratify_by: str = "condition",
-    trajectory_metric: str = "effect_size",
+    trajectory_metric: str = "delta",
     effect_size_threshold: float = 0.50,
     reference_condition: str = "",
 ) -> pd.DataFrame:
     """
     Calculate matched-reference treatment-response trajectories.
 
-    For each non-reference treatment and each selected time point:
+    For each non-reference treatment and each selected time point (default delta):
       effect_size -> standardized mean difference(reference, treatment)
       delta       -> treatment mean - reference mean
 
@@ -511,7 +511,7 @@ def calculate_pseudotime_trajectory_descriptors(
     n_timepoints: int = 0,
     flat_threshold: float = 0.10,
     stratify_by: str = "condition",
-    trajectory_metric: str = "effect_size",
+    trajectory_metric: str = "delta",
     effect_size_threshold: float = 0.50,
 ) -> pd.DataFrame:
     """

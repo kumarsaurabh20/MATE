@@ -10,11 +10,28 @@ import pandas as pd
 from scipy.stats import zscore
 
 from .utils import find_column, natural_key
+from .errors import MATEInputError, require_input_file
+
+
+def _read_input_csv(filename, label):
+    path = require_input_file(filename, label)
+    try:
+        frame = pd.read_csv(path)
+    except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeError) as exc:
+        raise MATEInputError(
+            f"Cannot parse {label} '{path}': {exc}. "
+            "Expected a UTF-8 comma-separated table with a header and data rows."
+        ) from exc
+    except OSError as exc:
+        raise MATEInputError(f"Cannot read {label} '{path}': {exc}.") from exc
+    if frame.empty:
+        raise MATEInputError(f"{label.capitalize()} '{path}' contains no data rows.")
+    return frame
 
 
 def read_feature_table(feature_table: str) -> pd.DataFrame:
     """Read one omics feature table and normalize its identifier column to 'feature'."""
-    df = pd.read_csv(feature_table)
+    df = _read_input_csv(feature_table, "feature table")
     df.columns = [str(c).strip() for c in df.columns]
 
     if df.shape[1] < 2:
@@ -82,7 +99,7 @@ def normalize_feature_table(df: pd.DataFrame, do_zscore: bool = True) -> pd.Data
 
 
 def read_metadata(metadata_file: str) -> pd.DataFrame:
-    metadata = pd.read_csv(metadata_file)
+    metadata = _read_input_csv(metadata_file, "metadata")
     metadata.columns = [str(c).strip() for c in metadata.columns]
 
     sample_col = find_column(metadata, ["sample", "Sample", "sample_id", "SampleID", "sample_name"])
@@ -149,18 +166,26 @@ def _read_cluster_tables(sqlite_db_name: str) -> Dict[str, pd.DataFrame]:
 
     Keep SQLite loading independent of the chemistry utilities in gizmos.py.
     """
-    with closing(sqlite3.connect(sqlite_db_name)) as connection:
-        tables = connection.execute(
-            "SELECT name FROM sqlite_master WHERE type='table';"
-        ).fetchall()
-        frames = {}
-        for (name,) in tables:
-            if "clone" in name.lower():
-                quoted_name = name.replace('"', '""')
-                frames[name] = pd.read_sql_query(
-                    f'SELECT * FROM "{quoted_name}";', connection
-                )
-        return frames
+    path = require_input_file(sqlite_db_name, "module database")
+    try:
+        # Read-only mode also prevents SQLite from creating a database for a typo.
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+            tables = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table';"
+            ).fetchall()
+            frames = {}
+            for (name,) in tables:
+                if "clone" in name.lower():
+                    quoted_name = name.replace('"', '""')
+                    frames[name] = pd.read_sql_query(
+                        f'SELECT * FROM "{quoted_name}";', connection
+                    )
+            return frames
+    except (sqlite3.Error, pd.errors.DatabaseError) as exc:
+        raise MATEInputError(
+            f"Cannot read SQLite module database '{path}': {exc}. "
+            "Check that this is a valid, readable SQLite database."
+        ) from exc
 
 
 def load_clusters(sqlite_db_name: str, decay_rate: int) -> pd.DataFrame:

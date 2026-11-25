@@ -9,6 +9,7 @@ import pandas as pd
 import seaborn as sns
 
 from .lag import _aligned_indices, _normalize_profile_for_lag
+from .lag_support import aligned_lag_values
 from .trajectories import (
     _numeric_times,
     descriptor_profile_matrix,
@@ -16,6 +17,19 @@ from .trajectories import (
     trajectory_time_labels,
 )
 from .utils import natural_key, safe_output_prefix
+
+
+def _trajectory_value_label(descriptors: pd.DataFrame) -> str:
+    """Keep mean-response and variance-standardized plots visibly distinct."""
+    mode = descriptors.get("TrajectoryMode", pd.Series(dtype=str)).dropna().astype(str)
+    if len(mode) and set(mode) == {"pseudotime"}:
+        return "Mean module fingerprint"
+    metric = descriptors.get("TrajectoryMetric", pd.Series(dtype=str)).dropna().astype(str)
+    if len(metric) and set(metric) == {"delta"}:
+        return "Mean response (treatment minus reference)"
+    if len(metric) and set(metric) == {"effect_size"}:
+        return "Variance-standardized response"
+    return "Trajectory value"
 
 
 def plot_trajectory_module_counts(
@@ -204,15 +218,7 @@ def plot_trajectory_profiles(
         ax.set_xticklabels(xlabels, rotation=45, ha="right")
         ax.set_title(f"{pattern}  (n={subset.shape[0]})")
         ax.set_xlabel("Time")
-        mode_values = subset.get(
-            "TrajectoryMode", pd.Series(["reference"])
-        ).astype(str)
-        mode = mode_values.iloc[0] if len(mode_values) else "reference"
-        ax.set_ylabel(
-            "Module fingerprint trajectory"
-            if mode == "pseudotime"
-            else "Treatment response vs reference"
-        )
+        ax.set_ylabel(_trajectory_value_label(subset))
         ax.grid(True, alpha=0.2)
 
     for ax in axes.flat[n_patterns:]:
@@ -264,12 +270,13 @@ def plot_continuous_lag_pair_diagnostics(
 
         rr = r[r["RegularGridPoint"] == True].copy()  # noqa: E712
         mm = m[m["RegularGridPoint"] == True].copy()  # noqa: E712
-        common_t = np.intersect1d(rr["Time"].to_numpy(float), mm["Time"].to_numpy(float))
-        if len(common_t) < 3:
+        lag = float(pair.get("BestLagSupported", pair["BestContinuousLagTime"]))
+        similarity = pair.get("SupportedContinuousSimilarity", pair["BestContinuousSimilarity"])
+        aligned_t, a, b = aligned_lag_values(
+            rr["Time"], rr["PredictedResponse"], mm["Time"], mm["PredictedResponse"], lag
+        )
+        if len(aligned_t) < 3:
             continue
-        rv = np.interp(common_t, rr["Time"], rr["PredictedResponse"])
-        mv = np.interp(common_t, mm["Time"], mm["PredictedResponse"])
-        lag = float(pair["BestContinuousLagTime"])
 
         fig, axes = plt.subplots(1, 2, figsize=(12, 4.7))
         for df, label, marker in [(r, "Transcriptomics", "o"), (m, "Metabolomics", "s")]:
@@ -286,31 +293,34 @@ def plot_continuous_lag_pair_diagnostics(
             axes[0].scatter(obs["Time"], obs["ObservedResponse"], marker=marker, s=38)
 
         axes[0].set_xlabel("Time")
-        axes[0].set_ylabel("Trajectory value")
+        axes[0].set_ylabel(_trajectory_value_label(r))
         axes[0].set_title("Observed anchors and modelled trajectories")
         axes[0].grid(True, alpha=0.2)
         axes[0].legend()
 
-        shifted = common_t + lag
-        valid = (shifted >= common_t.min()) & (shifted <= common_t.max())
-        a = rv[valid]
-        b = np.interp(shifted[valid], common_t, mv)
         an = _normalize_profile_for_lag(a)
         bn = _normalize_profile_for_lag(b)
-        axes[1].plot(common_t[valid], an, linewidth=2, label="RNA(t)")
-        axes[1].plot(common_t[valid], bn, linewidth=2, label=f"MET(t+{lag:g})")
+        axes[1].plot(aligned_t, an, linewidth=2, label="RNA(t)")
+        axes[1].plot(aligned_t, bn, linewidth=2, label=f"MET(t+{lag:g})")
         axes[1].set_xlabel("RNA trajectory time")
         axes[1].set_ylabel("Normalized modelled response")
         axes[1].set_title(
             f"Model-assisted alignment | lag={lag:+g}, "
-            f"similarity={pair['BestContinuousSimilarity']:.2f}"
+            f"similarity={similarity:.2f}"
         )
         axes[1].grid(True, alpha=0.2)
         axes[1].legend()
 
+        evidence_label = ""
+        if "LagSupportStatus" in pair:
+            evidence_label = (
+                f" | {pair['LagSupportStatus']} | coverage={pair['OverlapFraction']:.0%}"
+                f" | observed RNA/MET={pair['ObservedTimepointSupportRNA']:g}/"
+                f"{pair['ObservedTimepointSupportMET']:g}"
+            )
         fig.suptitle(
             f"{pair['TranscriptModule']} ↔ {pair['MetaboliteModule']} | "
-            f"condition={pair['Condition']}\n"
+            f"condition={pair['Condition']}{evidence_label}\n"
             "Continuous lag is model-estimated, not an additional measured time point.",
             fontsize=11,
         )
@@ -531,19 +541,23 @@ def plot_lag_pair_diagnostics(
         axes[0].plot(x_original, m, marker="s", linewidth=2, label="Metabolomics")
         axes[0].set_title("Observed trajectories")
         axes[0].set_xlabel("Time")
-        axes[0].set_ylabel("Trajectory value")
+        axes[0].set_ylabel(_trajectory_value_label(transcript_desc))
         axes[0].set_xticks(x_original)
         axes[0].set_xticklabels(time_labels, rotation=45, ha="right")
         axes[0].grid(True, alpha=0.22)
         axes[0].legend()
 
-        rn = _normalize_profile_for_lag(r)
-        mn = _normalize_profile_for_lag(m)
-        ri, mi = _aligned_indices(min(len(rn), len(mn)), lag)
+        ri, mi = _aligned_indices(min(len(r), len(m)), lag)
+        good = np.isfinite(r[ri]) & np.isfinite(m[mi])
+        ri, mi = ri[good], mi[good]
+        # Use exactly the aligned-window normalization used by the corrected
+        # scorer; full-profile normalization before cropping is historical only.
+        rn = _normalize_profile_for_lag(r[ri])
+        mn = _normalize_profile_for_lag(m[mi])
 
         aligned_x = np.arange(len(ri))
-        axes[1].plot(aligned_x, rn[ri], marker="o", linewidth=2, label="RNA aligned")
-        axes[1].plot(aligned_x, mn[mi], marker="s", linewidth=2, label="MET aligned")
+        axes[1].plot(aligned_x, rn, marker="o", linewidth=2, label="RNA aligned")
+        axes[1].plot(aligned_x, mn, marker="s", linewidth=2, label="MET aligned")
         pair_labels = [
             f"RNA {time_labels[i]} → MET {time_labels[j]}"
             for i, j in zip(ri, mi)
