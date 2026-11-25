@@ -27,7 +27,7 @@ def module_member_coherence(
     cosine_threshold: float = 0.50,
     stratify_by: str = "condition",
     reference_condition: str = "",
-    trajectory_metric: str = "effect_size",
+    trajectory_metric: str = "delta",
 ) -> pd.DataFrame:
     """Calculate member-level coherence using matched-reference responses."""
     if descriptors.empty:

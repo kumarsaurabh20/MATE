@@ -557,6 +557,7 @@ def build_continuous_trajectories(
                 reference_condition if trajectory_mode == "reference" else ""
             ),
             "TrajectoryMode": trajectory_mode,
+            "TrajectoryMetric": trajectory_metric,
             "Modality": modality,
             "NObservedTimepoints": int(len(observed_numeric)),
             "TrajectoryModelRequested": trajectory_model,
@@ -604,6 +605,7 @@ def build_continuous_trajectories(
                     reference_condition if trajectory_mode == "reference" else ""
                 ),
                 "TrajectoryMode": trajectory_mode,
+                "TrajectoryMetric": trajectory_metric,
                 "Modality": modality,
                 "Time": float(t),
                 "ObservedTimepoint": observed_here,

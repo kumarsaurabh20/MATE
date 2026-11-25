@@ -38,26 +38,50 @@ To include continuous fitting and choose a different output directory:
 python examples/falcarindiol/run_example.py --continuous --output-dir /tmp/mate-example
 ```
 
-The example uses PCA (`--embedding_method none` disables additional UMAP/t-SNE
-embeddings). The optional continuous demonstration uses linear interpolation
+The example selects PCA with `--embedding_method pca`. The optional continuous demonstration uses linear interpolation
 and 20 bootstrap resamples for a quick run. The example therefore also works
 with the minimal installation, `python -m pip install -e .`.
 
+Mean treatment-minus-mock responses are used by default. To demonstrate the
+optional variance-standardized response instead, run:
+
+```bash
+python examples/falcarindiol/run_example.py --replicate-variability \
+  --output-dir examples/falcarindiol/results/variance_standardized
+```
+
+The equivalent MATE option is `--trajectory_metric effect_size` or
+`--replicate_variability`. This changes the response values used for lag analysis
+as well as their transition labels.
+
+The default output mode saves only all-pairs lag tables, RNA/MET trajectory
+descriptors, and one embedding coordinate CSV/figure. Add
+`--full-output` to the runner (or `--full_output` to MATE directly) to also
+save intermediate tables, pattern summaries, fitted curves, and individual
+lag-pair diagnostic plots:
+
+```bash
+python examples/falcarindiol/run_example.py --continuous --full-output \
+  --output-dir examples/falcarindiol/results/continuous_full
+```
+
 The runner invokes the `MATE_v0_1.py` launcher. For custom analyses,
 use `python -m mate --help` and supply your own feature tables, metadata, and
-module databases. MATE's `--outfile` is a filename prefix; outputs are written
-in the current working directory. The runner sets that directory for you.
+module databases. MATE's `--outfile` is a filename prefix; `--output_dir`
+selects an output directory and creates it if needed. Without `--output_dir`,
+outputs are written in the current working directory. The runner sets that
+directory for you.
 
 ## Inspect the results
 
-Start with:
+Start with `example_cross_omics_lag_all_pairs.csv` and the
+`example_joint_pca_embedding.csv`/`.png` module representation. With
+`--continuous`, also inspect `example_continuous_lag_all_pairs.csv`; that demo
+selects the fitted-curve embedding, named
+`example_continuous_joint_pca_embedding.csv`/`.png`.
 
-- `example_RNA_trajectory_descriptors.csv` and
-  `example_MET_trajectory_descriptors.csv`: one row per module/treatment.
-- `example_joint_pca_embedding.png`: the joint module representation.
-- `example_cross_omics_lag_top_pairs.csv`: ranked transcript–metabolite pairs.
-- With `--continuous`, `example_RNA_continuous_trajectories.csv` and
-  `example_continuous_lag_top_pairs.csv`: fitted curves and model-estimated lags.
+With `--full-output`, continuous descriptors, ranked pairs, observed and continuous
+embeddings, fitted-curve tables, QC reports, and diagnostic plots are also saved.
 
 See the [output column guide](../../docs/output_columns.md) and
 [workflow diagram](../../docs/workflow.png).

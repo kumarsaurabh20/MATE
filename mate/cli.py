@@ -1,6 +1,8 @@
 """Command-line arguments and entry point for MATE."""
 
 import argparse
+import sqlite3
+import sys
 from typing import List, Optional
 
 from . import __version__
@@ -44,7 +46,24 @@ def get_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
 
     # General
-    parser.add_argument("-o", "--outfile", default="MATE", help="Output prefix. Default: MATE.")
+    parser.add_argument(
+        "--debug", action="store_true",
+        help="Show the full traceback for input, configuration, and file access errors."
+    )
+    parser.add_argument("-o", "--outfile", default="MATE", help="Output filename prefix. Default: MATE.")
+    parser.add_argument(
+        "--output_dir", "--outdir", "--output-dir", default=".",
+        help="Directory for analysis outputs; created if needed. Default: current directory."
+    )
+    parser.add_argument(
+        "--full_output", "--full-output", action="store_true",
+        help=(
+            "Save all intermediate tables, pattern summaries, and per-pair diagnostic plots "
+            "for any experimental design. "
+            "By default, save only all-pairs lag tables, RNA/MET trajectory descriptors, "
+            "and one selected embedding table/figure."
+        )
+    )
     parser.add_argument(
         "-dr", "--decay_rate", default=25, type=int,
         help="Decay rate used to select DR_<value> module tables. Default: 25."
@@ -73,7 +92,8 @@ def get_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--trajectory_flat_threshold", default=0.10, type=float,
-        help="Absolute delta threshold below which a transition is FLAT. Default: 0.10."
+        help=("Absolute mean-response change at or below which a transition is FLAT. "
+              "Affects labels, not lag similarity. Use 0 to label every nonzero change. Default: 0.10.")
     )
 
     parser.add_argument(
@@ -107,16 +127,24 @@ def get_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
             "--trajectory_mode reference."
         )
     )
-    parser.add_argument(
+    response_metric = parser.add_mutually_exclusive_group()
+    response_metric.add_argument(
         "--trajectory_metric",
-        default="effect_size",
-        choices=["effect_size", "delta"],
+        default="delta",
+        choices=["delta", "effect_size"],
         help=(
-            "Metric used to assign UP/DOWN/FLAT between adjacent time points. "
-            "'effect_size' uses the standardized mean difference between replicate "
-            "sample fingerprint loadings; 'delta' uses the difference between "
-            "timepoint means. Default: effect_size."
+            "Trajectory response statistic. Default 'delta' averages replicates and, "
+            "in reference mode, subtracts the matched reference mean at each time. "
+            "'effect_size' additionally divides those responses by pooled replicate SD, "
+            "changing trajectories, embeddings and lag scores. In pseudotime mode, "
+            "profiles always use timepoint means; this option controls transition statistics."
         )
+    )
+    response_metric.add_argument(
+        "--replicate_variability", "--replicate-variability",
+        dest="trajectory_metric", action="store_const", const="effect_size",
+        help=("Opt in to variance-standardized responses, equivalent to "
+              "--trajectory_metric effect_size. Cannot be combined with --trajectory_metric.")
     )
     parser.add_argument(
         "--effect_size_threshold",
@@ -199,14 +227,30 @@ def get_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Number of top continuous-time RNA-MET pairs to save. Default: 50."
     )
     parser.add_argument(
+        "--continuous_min_overlap_fraction", default=0.70, type=float,
+        help="Minimum retained temporal duration for a supported nonzero lag. Default: 0.70."
+    )
+    parser.add_argument(
+        "--continuous_min_similarity_gain", default=0.05, type=float,
+        help="Minimum improvement over full-window lag zero for a supported lag. Default: 0.05."
+    )
+    parser.add_argument(
+        "--continuous_min_observed_support", default=4, type=int,
+        help="Minimum distinct observed time positions retained in EACH omics layer. Default: 4."
+    )
+    parser.add_argument(
+        "--continuous_overlap_penalty", default=0.0, type=float,
+        help="Optional additive overlap penalty strength; 0 selects filtering only. Default: 0."
+    )
+    parser.add_argument(
         "--continuous_plot_top_n", default=12, type=int,
         help="Number of top continuous-time lag pairs to plot. Default: 12."
     )
     parser.add_argument(
         "--continuous_embedding", action="store_true",
         help=(
-            "Generate a second joint embedding from the modelled response curves "
-            "on the regular temporal grid."
+            "Embed the modelled curves on the regular temporal grid. In minimal "
+            "mode this replaces the observed embedding; full output also retains the observed embedding."
         )
     )
 
@@ -215,7 +259,8 @@ def get_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         "--granger", action="store_true",
         help=(
             "Run optional Granger predictive-direction tests on ORIGINAL measured "
-            "time points only. Interpolated points are never used as observations."
+            "time points only. Interpolated points are never used as observations. "
+            "Requires --full_output to save results."
         )
     )
     parser.add_argument(
@@ -252,8 +297,11 @@ def get_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     # Joint embeddings
     parser.add_argument(
         "--embedding_method", default="umap",
-        choices=["none", "umap", "tsne", "both"],
-        help="Additional nonlinear embedding(s). Joint PCA is always generated. Default: umap."
+        choices=["pca", "umap", "tsne", "none", "both"],
+        help=(
+            "Select the main embedding: pca, umap or tsne. 'none' is a legacy alias "
+            "for pca. 'both' requires --full_output. Full output also retains PCA. Default: umap."
+        )
     )
     parser.add_argument(
         "--embedding_metric", default="euclidean",
@@ -277,13 +325,49 @@ def get_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Maximum discrete timepoint shift tested. Positive lag means transcriptomics leads."
     )
     parser.add_argument(
-        "--lag_direction", default="both",
-        choices=["both", "transcript_leads"],
-        help="Evaluate both lag directions or only lag 0/positive transcript-leading lags."
+        "--lag_direction", default="transcript_leads",
+        choices=["transcript_leads", "both"],
+        help="Default: lag 0 and positive RNA-leading lags. Use 'both' to also test metabolite-leading lags."
+    )
+    parser.add_argument(
+        "--lag_search", default="synchronous_first", choices=["synchronous_first", "exhaustive"],
+        help=("Default: retain a sufficiently positive synchronous association before searching lags. "
+              "Use 'exhaustive' to evaluate every configured lag for every module pair.")
+    )
+    parser.add_argument(
+        "--synchronous_similarity_threshold", default=0.80, type=float,
+        help="Positive similarity sufficient to retain lag zero in synchronous-first mode. Default: 0.80."
     )
     parser.add_argument("--top_lag_pairs", default=50, type=int)
     parser.add_argument("--lag_plot_top_n", default=12, type=int)
     parser.add_argument("--min_lag_similarity", default=0.0, type=float)
+
+    # Complementary associations across matched experimental contexts
+    parser.add_argument(
+        "--cross_time_covariance", action="store_true",
+        help="Add observed cross-time covariance and Pearson across matched contexts from --stratify_by. Off by default."
+    )
+    parser.add_argument(
+        "--cross_time_direction", choices=["transcript_leads", "both"], default="transcript_leads",
+        help="Cross-time coordinate search: MET time >= RNA time by default; 'both' includes MET-leading coordinates."
+    )
+    parser.add_argument(
+        "--cross_time_min_contexts", type=int, default=3,
+        help="Minimum complete matched contexts for covariance (default 3; minimum 2). Replicates and interpolated positions are not contexts."
+    )
+    parser.add_argument(
+        "--cross_time_modeled", action="store_true",
+        help="Also export cross-time covariance on existing fitted trajectories; requires continuous modelling and --cross_time_covariance."
+    )
+    refinement = parser.add_mutually_exclusive_group()
+    refinement.add_argument(
+        "--cross_time_feature_top_n", type=int, default=0,
+        help="Refine this many highest observed covariance module pairs at feature level (default 0)."
+    )
+    refinement.add_argument(
+        "--cross_time_feature_pairs", default="",
+        help="Refine selected observed pairs from a CSV with TranscriptModule and MetaboliteModule columns."
+    )
 
     # Module coherence
     parser.add_argument(
@@ -298,6 +382,17 @@ def run() -> None:
     """Parse the command line and run the analysis."""
     options = get_args()
 
-    from .pipeline import main
+    try:
+        # Diagnose path typos before importing plotting/scientific backends.
+        from .errors import validate_input_files
 
-    main(options)
+        validate_input_files(options)
+        from .pipeline import main
+
+        main(options)
+    except (ValueError, OSError, sqlite3.Error, ImportError) as exc:
+        if options.debug:
+            raise
+        print(f"MATE error: {exc}", file=sys.stderr)
+        print("Use --debug to show the full traceback.", file=sys.stderr)
+        raise SystemExit(2) from None

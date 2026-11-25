@@ -1,6 +1,7 @@
 """PCA, t-SNE, and optional UMAP representations of module trajectories."""
 
 from typing import List, Optional, Tuple
+from inspect import signature
 
 import numpy as np
 import pandas as pd
@@ -15,6 +16,17 @@ except ImportError:
 
 from .plotting import plot_embedding, plot_joint_embedding
 from .trajectories import get_trajectory_time_columns
+
+
+def _umap_runtime_options(random_state):
+    # Seeded UMAP already uses one worker; request it explicitly instead of
+    # triggering the warning about overriding the parallel default.
+    options = {"n_jobs": 1 if random_state is not None else -1}
+    # UMAP 0.6 warns when its current layout is implicit. Pin that same layout
+    # without passing a new parameter to older UMAP releases.
+    if "compatibility_layout" in signature(umap.UMAP).parameters:
+        options["compatibility_layout"] = True
+    return options
 
 
 def get_fingerprint_numeric_columns(df: pd.DataFrame) -> List[str]:
@@ -221,6 +233,7 @@ def run_embedding(
             min_dist=float(umap_min_dist),
             metric=metric,
             random_state=random_state,
+            **_umap_runtime_options(random_state),
         )
         coords = reducer.fit_transform(X_scaled)
         x_col, y_col = "UMAP1", "UMAP2"
@@ -364,6 +377,7 @@ def run_joint_embedding(
             min_dist=float(umap_min_dist),
             metric=metric,
             random_state=random_state,
+            **_umap_runtime_options(random_state),
         )
         coords = reducer.fit_transform(X_scaled)
         x_col, y_col = "UMAP1", "UMAP2"
@@ -434,7 +448,7 @@ def prepare_continuous_embedding_table(
 
         annotation_cols = [
             c for c in [
-                "StateID", "ID", "Condition", "ReferenceCondition", "Pattern",
+                "StateID", "ID", "Condition", "ReferenceCondition", "TrajectoryMode", "TrajectoryMetric", "Pattern",
                 "ResponseStatePattern", "ResponseTiming", "DominantResponse",
                 "OverallTrend", "DynamicRange", "MemberConcordanceFraction"
             ] if c in desc.columns

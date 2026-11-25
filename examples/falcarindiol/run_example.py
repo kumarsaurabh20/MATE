@@ -22,6 +22,14 @@ def main() -> None:
         "--continuous", action="store_true",
         help="Also demonstrate linear continuous fitting and bootstrap intervals.",
     )
+    parser.add_argument(
+        "--full_output", "--full-output", action="store_true",
+        help="Also save intermediate tables, pattern summaries, and per-pair plots.",
+    )
+    parser.add_argument(
+        "--replicate_variability", "--replicate-variability", action="store_true",
+        help="Use variance-standardized responses instead of the default mean responses.",
+    )
     options = parser.parse_args()
     output_dir = options.output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -42,7 +50,7 @@ def main() -> None:
         "--metadata", str(example_dir / "metadata_example.csv"),
         "--trajectory_mode", "reference", "--reference_condition", "Mock",
         "--stratify_by", "condition", "--time_values", "12,24,48",
-        "--embedding_method", "none", "--max_lag_steps", "1",
+        "--embedding_method", "pca", "--max_lag_steps", "1",
         "--top_lag_pairs", "9", "--lag_plot_top_n", "3", "--outfile", "example",
     ])
     if options.continuous:
@@ -52,6 +60,10 @@ def main() -> None:
             "--continuous_grid_step", "3", "--continuous_lag_max", "12",
             "--continuous_lag_step", "3", "--continuous_plot_top_n", "3",
         ])
+    if options.full_output:
+        command.append("--full_output")
+    if options.replicate_variability:
+        command.append("--replicate_variability")
 
     environment = os.environ.copy()
     environment.setdefault("MPLBACKEND", "Agg")
