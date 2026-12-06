@@ -26,6 +26,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+interactive = ["plotly"]
 umap = ["umap-learn"]
 stats = ["statsmodels"]
 dev = ["pytest"]

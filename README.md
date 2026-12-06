@@ -322,6 +322,20 @@ Common embedding controls in development versions include:
 --embedding_color_by
 ```
 
+Interactive offline HTML viewers (requires the `interactive` extra):
+
+```text
+--interactive_umap
+--umap_sync_threshold 0.50
+--umap_lag_threshold 0.50
+```
+
+Enabling `--interactive_umap` automatically runs UMAP (if not already selected) and writes two standalone offline HTML files (synchronous and lag-aware). You can also build them from an existing run without recomputing:
+
+```bash
+python -m mate.interactive_umap --prefix MATE
+```
+
 ## Output
 
 ```text

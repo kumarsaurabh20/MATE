@@ -270,6 +270,27 @@ def get_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--tsne_perplexity", default=30.0, type=float)
     parser.add_argument("--umap_neighbors", default=15, type=int)
     parser.add_argument("--umap_min_dist", default=0.10, type=float)
+    parser.add_argument(
+        "--interactive_umap",
+        action="store_true",
+        help=(
+            "Generate two standalone offline interactive HTML views: "
+            "synchronous and lag-aware UMAPs with gene/metabolite search "
+            "and threshold-based related-module highlighting."
+        ),
+    )
+    parser.add_argument(
+        "--umap_sync_threshold",
+        default=0.50,
+        type=float,
+        help="Default |Lag0Similarity| threshold for the synchronous interactive UMAP. Default: 0.50.",
+    )
+    parser.add_argument(
+        "--umap_lag_threshold",
+        default=0.50,
+        type=float,
+        help="Default |BestLagSimilarity| threshold for the lag-aware interactive UMAP. Default: 0.50.",
+    )
 
     # Lag-aware cross-omics comparison
     parser.add_argument(

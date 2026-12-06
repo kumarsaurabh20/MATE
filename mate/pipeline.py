@@ -3,7 +3,7 @@
 import argparse
 
 import pandas as pd
-
+from .interactive_umap import build_interactive_umap_views
 from . import __version__
 from .continuous import build_continuous_trajectories
 from .embeddings import (
@@ -338,6 +338,8 @@ def run_dual_omics_mode(options: argparse.Namespace) -> None:
         methods = ["umap", "tsne"]
     elif options.embedding_method in {"umap", "tsne"}:
         methods = [options.embedding_method]
+    if getattr(options, "interactive_umap", False) and "umap" not in methods:
+        methods.append("umap")
 
     for method in methods:
         try:
@@ -518,7 +520,22 @@ def run_dual_omics_mode(options: argparse.Namespace) -> None:
         top_n=options.lag_plot_top_n,
         plot_format=options.plot_format,
     )
-
+    if getattr(options, "interactive_umap", False):
+        try:
+            outputs = build_interactive_umap_views(
+                output_prefix=output_prefix,
+                all_pairs=all_pairs if not all_pairs.empty else top_pairs,
+                transcript_desc=transcript_desc,
+                metabolite_desc=metabolite_desc,
+                transcript_clusters=transcript_clusters,
+                metabolite_clusters=metabolite_clusters,
+                sync_threshold=options.umap_sync_threshold,
+                lag_threshold=options.umap_lag_threshold,
+            )
+            print(f"Saved interactive synchronous UMAP: {outputs['synchronous']}")
+            print(f"Saved interactive lag-aware UMAP:   {outputs['lag_aware']}")
+        except Exception as exc:
+            print(f"WARNING: interactive UMAP generation failed: {exc}")
     # Optional Granger predictive directionality. IMPORTANT: only ORIGINAL
     # measured trajectory points are used; continuous/interpolated grids are excluded.
     if options.granger:
