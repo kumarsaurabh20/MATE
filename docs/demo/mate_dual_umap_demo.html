@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>MATE dual interactive UMAP: demo</title>
+<meta name="claude:search" content="Interactive demo of MATE’s dual UMAP dashboard for transcriptomics and metabolomics modules. Switch between a synchronous view and a lag-aware view, search modules, adjust a similarity threshold, recolor nodes and click a table row to compare observed and lag-shifted trajectories. Uses synthetic falcarindiol-style data.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--bg:#f5f7f4;--panel:#fff;--ink:#16231d;--mute:#5d6c64;--line:#d5ddd8;--a:#0b7a63;--b:#c2410c;--c:#5b4bb5;--sel:#16231d;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -37,16 +38,17 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--bg)}tbody tr.on{backgrou
 <button class="tab" role="tab" id="t0" aria-selected="true">Synchronous (|Lag0Similarity|)</button>
 <button class="tab" role="tab" id="t1" aria-selected="false">Lag-aware (|BestLagSimilarity|)</button></div>
 <div class="bar">
-<label>Search module or ID<input id="q" placeholder="e.g. T2, M3, PAL"></label>
+<label>Search module, gene or metabolite ID<input id="q" placeholder="e.g. T2, PAL, Solyc12g100270, M243T2033"></label>
 <label>Color by<select id="cb"><option>Modality</option><option>Condition</option><option>Pattern</option></select></label>
 <label>Threshold <span id="tv">0.50</span><input id="th" type="range" min="0" max="1" step="0.05" value="0.5"></label>
 <button class="reset" id="rs">Reset</button></div>
+<p class="note" id="qn" style="margin:-4px 0 10px"></p>
 <div class="grid">
 <div class="box"><h2 id="mt">Module map</h2><svg id="map" viewBox="0 0 480 340" role="img" aria-label="UMAP of modules"></svg><div class="leg" id="leg"></div>
-<p class="note">Edges connect transcript–metabolite pairs at or above the threshold.</p></div>
+<p class="note">Edges connect transcript–metabolite pairs at or above the threshold. Illustrative UMAP-like coordinates on synthetic data (not computed by UMAP).</p></div>
 <div class="box"><h2>Trajectories</h2><svg id="tr" viewBox="0 0 480 340" role="img" aria-label="Observed and lag-shifted trajectories"></svg>
-<p class="note" id="trn">Click a node or a table row.</p></div></div>
-<div class="box" style="margin-top:14px"><h2>Pair summary</h2><div class="tw"><table><thead><tr><th>Transcript</th><th>Metabolite</th><th>|Lag0|</th><th>|BestLag|</th><th>Best lag (h)</th></tr></thead><tbody id="tb"></tbody></table></div>
+<p class="note" id="trn">Click a node or a table row.</p><p class="note"><b>Sign convention:</b> positive lag = transcriptomics leads metabolomics.</p></div></div>
+<div class="box" style="margin-top:14px"><h2>Pair summary</h2><div class="tw"><table><thead><tr><th>Transcript</th><th>Metabolite</th><th>|Lag0|</th><th>|BestLag|</th><th>Gain</th><th>Best lag (h)</th><th>RMSE</th><th>Type</th><th>Signed r</th></tr></thead><tbody id="tb"></tbody></table></div>
 <div class="empty" id="em" hidden>No pairs at this threshold. Lower the threshold or reset.</div>
 <p class="note">Sign convention: positive lag = transcriptomics leads metabolomics.</p></div>
 </main>
@@ -60,24 +62,27 @@ var N=[
 {id:"M1",name:"Phenylpropanoids",mod:"Metabolomics",cond:"Elicited",pat:"Mid peak",x:330,y:70,y2:g(2.6,1.3)},
 {id:"M2",name:"Polyacetylenes",mod:"Metabolomics",cond:"Elicited",pat:"Late peak",x:390,y:210,y2:g(4.6,1.4)},
 {id:"M3",name:"Terpenoids",mod:"Metabolomics",cond:"Control",pat:"Late peak",x:300,y:280,y2:g(6.2,1.7)}];
-var by={};N.forEach(function(n){by[n.id]=n});
+var MEM={T1:["Solyc12g100270","Solyc09g007890"],T2:["Solyc06g060230","Solyc01g095080"],T3:["Solyc09g090990","Solyc07g005420"],M1:["M243T2033","M301T1544"],M2:["M259T2210","M187T1980"],M3:["M273T2455","M205T1890"]};
+var by={};N.forEach(function(n){n.mem=MEM[n.id];by[n.id]=n});
 function pear(a,b){var n=a.length,ma=0,mb=0,i;for(i=0;i<n;i++){ma+=a[i];mb+=b[i]}ma/=n;mb/=n;var s=0,x=0,y=0;for(i=0;i<n;i++){s+=(a[i]-ma)*(b[i]-mb);x+=Math.pow(a[i]-ma,2);y+=Math.pow(b[i]-mb,2)}return x&&y?s/Math.sqrt(x*y):0}
 function atLag(t,m,k){var a=[],b=[];for(var i=0;i<t.length;i++){var j=i+k;if(j>=0&&j<m.length){a.push(t[i]);b.push(m[j])}}return a.length>=4?pear(a,b):0}
+function rmseAt(t,m,k){var s=0,n=0;for(var i=0;i<t.length;i++){var j=i+k;if(j>=0&&j<m.length){s+=Math.pow(t[i]-m[j],2);n++}}return n?Math.sqrt(s/n):0}
 var P=[];
 N.slice(0,3).forEach(function(t){N.slice(3).forEach(function(m){
-var l0=Math.abs(atLag(t.y2,m.y2,0)),bk=0,bs=-1;
-for(var k=-3;k<=3;k++){var s=Math.abs(atLag(t.y2,m.y2,k));if(s>bs+1e-9){bs=s;bk=k}}
-P.push({t:t.id,m:m.id,l0:l0,bl:bs,lag:bk*STEP})})});
+var s0=atLag(t.y2,m.y2,0),l0=Math.abs(s0),bk=0,bs=-1,sb=0;
+for(var k=-3;k<=3;k++){var r=atLag(t.y2,m.y2,k),s=Math.abs(r);if(s>bs+1e-9){bs=s;bk=k;sb=r}}
+P.push({t:t.id,m:m.id,l0:l0,s0:s0,bl:bs,sb:sb,gain:bs-l0,rmse:rmseAt(t.y2,m.y2,bk),lag:bk*STEP,type:bk>0?"Transcriptomics_leads":bk<0?"Metabolomics_leads":"Synchronous"})})});
 var view=0,sel=null,pair=null,colors={Modality:{Transcriptomics:"--a",Metabolomics:"--b"},Condition:{Elicited:"--c",Control:"--a"},Pattern:{"Early peak":"--a","Mid peak":"--c","Late peak":"--b"}};
 var $=function(i){return document.getElementById(i)};
 function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim()}
 function sc(p){return view?p.bl:p.l0}
 function el(t,a,x){return "<"+t+" "+Object.keys(a).map(function(k){return k+'="'+a[k]+'"'}).join(" ")+">"+(x||"")+"</"+t+">"}
 function vis(){var th=+$("th").value;return P.filter(function(p){return sc(p)>=th})}
-function matchQ(n){var q=$("q").value.trim().toLowerCase();return !q||(n.id+" "+n.name+" "+n.mod+" "+n.cond+" "+n.pat).toLowerCase().indexOf(q)>-1}
+function matchQ(n){var q=$("q").value.trim().toLowerCase();return !q||(n.id+" "+n.name+" "+n.mod+" "+n.cond+" "+n.pat+" "+n.mem.join(" ")).toLowerCase().indexOf(q)>-1}
 function draw(){
 var cb=$("cb").value,pal=colors[cb],ps=vis(),s="",anyQ=N.some(matchQ);
 $("tv").textContent=(+$("th").value).toFixed(2);
+var qv=$("q").value.trim().toLowerCase(),qm=[];if(qv)N.forEach(function(n){n.mem.forEach(function(x){if(x.toLowerCase().indexOf(qv)>-1)qm.push(x+" → "+n.id)})});$("qn").textContent=qm.length?"Member match: "+qm.join(", "):"";
 $("mt").textContent=view?"Module map: lag-aware":"Module map: synchronous";
 ps.forEach(function(p){var a=by[p.t],b=by[p.m],on=pair&&pair.t==p.t&&pair.m==p.m;
 s+=el("line",{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:css("--mute"),"stroke-width":on?3:1+2*sc(p),opacity:on?1:.45})});
@@ -93,7 +98,7 @@ $("leg").innerHTML=Object.keys(pal).map(function(k){return '<span><i style="back
 var rows=ps.slice().sort(function(a,b){return sc(b)-sc(a)});
 $("em").hidden=rows.length>0;
 $("tb").innerHTML=rows.map(function(p){var on=pair&&pair.t==p.t&&pair.m==p.m;
-return '<tr data-t="'+p.t+'" data-m="'+p.m+'" tabindex="0" class="'+(on?"on":"")+'"><td>'+p.t+"</td><td>"+p.m+"</td><td>"+p.l0.toFixed(2)+"</td><td>"+p.bl.toFixed(2)+"</td><td>"+(p.lag>0?"+":"")+p.lag+"</td></tr>"}).join("");
+return '<tr data-t="'+p.t+'" data-m="'+p.m+'" tabindex="0" class="'+(on?"on":"")+'"><td>'+p.t+"</td><td>"+p.m+"</td><td>"+p.l0.toFixed(2)+"</td><td>"+p.bl.toFixed(2)+"</td><td>"+p.gain.toFixed(2)+"</td><td>"+(p.lag>0?"+":"")+p.lag+"</td><td>"+p.rmse.toFixed(3)+"</td><td>"+p.type+"</td><td>"+(view?p.sb:p.s0).toFixed(2)+"</td></tr>"}).join("");
 traj()}
 function traj(){
 var W=480,H=340,L=44,R=14,Tp=16,B=40,svg=$("tr");
