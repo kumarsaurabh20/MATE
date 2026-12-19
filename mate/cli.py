@@ -6,6 +6,17 @@ from typing import List, Optional
 from . import __version__
 
 
+def _unit_interval(value: str) -> float:
+    """argparse type: a number between 0 and 1 (NaN is rejected)."""
+    try:
+        number = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a number")
+    if not 0.0 <= number <= 1.0:
+        raise argparse.ArgumentTypeError(f"must be between 0 and 1, got {value}")
+    return number
+
+
 def get_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
@@ -276,19 +287,20 @@ def get_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help=(
             "Generate two standalone offline interactive HTML views: "
             "synchronous and lag-aware UMAPs with gene/metabolite search "
-            "and threshold-based related-module highlighting."
+            "and threshold-based related-module highlighting. Requires "
+            "plotly and umap-learn: pip install -e \".[interactive,umap]\"."
         ),
     )
     parser.add_argument(
         "--umap_sync_threshold",
         default=0.50,
-        type=float,
+        type=_unit_interval,
         help="Default |Lag0Similarity| threshold for the synchronous interactive UMAP. Default: 0.50.",
     )
     parser.add_argument(
         "--umap_lag_threshold",
         default=0.50,
-        type=float,
+        type=_unit_interval,
         help="Default |BestLagSimilarity| threshold for the lag-aware interactive UMAP. Default: 0.50.",
     )
 

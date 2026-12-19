@@ -12,6 +12,20 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
 
+INSTALL_HINT = 'pip install -e ".[interactive]"'
+
+
+def _validate_threshold(name: str, value: float) -> float:
+    """Return value as float; raise ValueError unless it is a number in [0, 1]."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a number between 0 and 1, got {value!r}")
+    if not 0.0 <= number <= 1.0:  # NaN fails this comparison too
+        raise ValueError(f"{name} must be between 0 and 1, got {value!r}")
+    return number
+
+
 def _find_first_column(df: pd.DataFrame, candidates: List[str]) -> Optional[str]:
     lower_map = {c.lower(): c for c in df.columns}
     for cand in candidates:
@@ -34,12 +48,17 @@ def _locate_umap_table(output_prefix: str) -> str:
         if os.path.isfile(path):
             return path
 
-    matches = sorted(glob.glob(f"{output_prefix}*umap*.csv"))
+    # Never pick the continuous-grid embedding (<prefix>_continuous_*): its rows
+    # are modelled grid curves, not the observed module fingerprints.
+    matches = sorted(
+        m for m in glob.glob(f"{output_prefix}*umap*.csv") if "_continuous_" not in os.path.basename(m)
+    )
     if matches:
         return matches[0]
 
     raise FileNotFoundError(
-        f"Could not find a UMAP coordinates CSV for prefix '{output_prefix}'."
+        f"Could not find a UMAP coordinates CSV for prefix '{output_prefix}'. "
+        "Run MATE with --embedding_method umap (or --interactive_umap), or pass --umap_csv."
     )
 
 
@@ -214,6 +233,15 @@ def _prepare_payload(
     }
 
 
+def _require_plotly() -> None:
+    try:
+        import plotly  # noqa: F401
+    except ImportError as exc:
+        raise ImportError(
+            f"plotly is required for --interactive_umap. Install it with: {INSTALL_HINT}"
+        ) from exc
+
+
 def _get_plotly_js() -> str:
     try:
         from plotly.offline import get_plotlyjs
@@ -221,7 +249,7 @@ def _get_plotly_js() -> str:
         return get_plotlyjs()
     except ImportError as exc:
         raise ImportError(
-            "plotly is required for --interactive_umap. Install it with: pip install plotly"
+            f"plotly is required for --interactive_umap. Install it with: {INSTALL_HINT}"
         ) from exc
 
 
@@ -237,6 +265,7 @@ def _render_html(payload: Dict[str, Any], mode: str, default_threshold: float, t
         }
     )
 
+    data_json = data_json.replace("</", "<\\/")  # keep IDs from closing the <script> tag
     is_lag = mode == "lag_aware"
     metric_label = "|BestLagSimilarity|" if is_lag else "|Lag0Similarity|"
 
@@ -269,6 +298,13 @@ def _render_html(payload: Dict[str, Any], mode: str, default_threshold: float, t
   tr.clickable:hover {{ background: #eff6ff; cursor: pointer; }}
   tr.active-row {{ background: #dbeafe; font-weight: 600; }}
   .hint {{ color: #64748b; font-size: 12px; margin-top: 8px; }}
+  @media (max-width: 900px) {{
+    .layout {{ grid-template-columns: 1fr; height: auto; }}
+    .right-col {{ grid-template-rows: auto; }}
+    #umap-plot {{ min-height: 360px; }}
+    #traj-plot {{ min-height: 280px; }}
+    .table-wrap {{ max-height: 260px; }}
+  }}
 </style>
 </head>
 <body>
@@ -295,6 +331,7 @@ def _render_html(payload: Dict[str, Any], mode: str, default_threshold: float, t
     <label for="threshold-slider">Min {metric_label}: <span id="threshold-val">{default_threshold:.2f}</span></label>
     <input id="threshold-slider" type="range" min="0" max="1" step="0.05" value="{default_threshold:.2f}" />
   </div>
+  <span class="hint" id="search-status" role="status" style="margin:0;"></span>
   <button id="reset-btn" style="padding:5px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;">Reset</button>
 </div>
 
@@ -325,6 +362,7 @@ def _render_html(payload: Dict[str, Any], mode: str, default_threshold: float, t
     </div>
     <div class="card">
       <div id="traj-plot"></div>
+      <div class="hint" id="traj-note">Sign convention: positive lag = transcriptomics leads metabolomics.</div>
     </div>
   </div>
 </div>
@@ -341,6 +379,7 @@ let selectedPartnerKey = null;
 let colorBy = "modality";
 let threshold = DATA.default_threshold;
 
+const esc = s => String(s).replace(/[&<>"']/g, c => ({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}}[c]));
 const nodeByKey = new Map(NODES.map(n => [n.key, n]));
 
 // Populate search datalist with module IDs and all unique gene/metabolite members
@@ -379,6 +418,10 @@ function getRelatedEdges(node) {{
 }}
 
 function renderUMAP() {{
+  if (!NODES.length) {{
+    document.getElementById("umap-plot").innerHTML = '<p class="hint">No modules found in the UMAP table.</p>';
+    return;
+  }}
   const selectedNode = selectedKey ? nodeByKey.get(selectedKey) : null;
   const relEdges = getRelatedEdges(selectedNode);
   const relKeys = new Set(relEdges.map(e => {{
@@ -444,7 +487,7 @@ function renderSummaryAndTrajectory() {{
   const relEdges = getRelatedEdges(node);
   titleEl.textContent = `${{node.id}} (${{node.modality}} | ${{node.condition}})`;
   const memPreview = node.members.slice(0, 8).join(", ") + (node.members.length > 8 ? ` ... (+${{node.members.length - 8}})` : "");
-  metaEl.innerHTML = `Pattern: <b>${{node.pattern}}</b> | Peak: <b>${{node.peak ?? "N/A"}}</b> | AUC: <b>${{node.auc ?? "N/A"}}</b> | Related (>= ${{threshold.toFixed(2)}}): <b>${{relEdges.length}}</b><br>Members: ${{memPreview || "N/A"}}`;
+  metaEl.innerHTML = `Pattern: <b>${{esc(node.pattern)}}</b> | Peak: <b>${{node.peak ?? "N/A"}}</b> | AUC: <b>${{node.auc ?? "N/A"}}</b> | Related (>= ${{threshold.toFixed(2)}}): <b>${{relEdges.length}}</b><br>Members: ${{esc(memPreview) || "N/A"}}`;
 
   if (!relEdges.length) {{
     tbody.innerHTML = `<tr><td colspan="7" style="color:#64748b;">No related modules pass threshold >= ${{threshold.toFixed(2)}}.</td></tr>`;
@@ -465,13 +508,13 @@ function renderSummaryAndTrajectory() {{
     tr.className = "clickable" + (pKey === selectedPartnerKey ? " active-row" : "");
     if (pKey === selectedPartnerKey) activeEdge = e;
     tr.innerHTML = `
-      <td>${{partnerId}}</td>
+      <td>${{esc(partnerId)}}</td>
       <td>${{e.lag0.toFixed(3)}}</td>
       <td>${{e.best_lag_sim.toFixed(3)}}</td>
       <td>${{e.gain.toFixed(3)}}</td>
       <td>${{e.best_lag_steps}}</td>
       <td>${{e.rmse.toFixed(3)}}</td>
-      <td>${{e.rel_type}}</td>
+      <td>${{esc(e.rel_type)}}</td>
     `;
     tr.addEventListener("click", () => {{
       selectedPartnerKey = pKey;
@@ -484,6 +527,11 @@ function renderSummaryAndTrajectory() {{
 }}
 
 function renderTrajectory(node, partner, edge) {{
+  document.getElementById("traj-note").textContent =
+    "Sign convention: positive lag = transcriptomics leads metabolomics." +
+    (MODE === "lag_aware" && edge
+      ? ` Best lag for this pair: ${{edge.best_lag_steps}} step(s)` + (edge.best_lag_steps === 0 ? " (no shift applied)." : ".")
+      : "");
   const traces = [];
   if (node && node.trajectory.length) {{
     traces.push({{
@@ -516,7 +564,7 @@ function renderTrajectory(node, partner, edge) {{
       traces.push({{
         type: "scatter",
         mode: "lines+markers",
-        name: `${{partner.id}} (Lag-shifted ${{shift}})`,
+        name: `${{partner.id}} (shifted ${{Math.abs(shift)}} step(s) to align)`,
         x: TIME_LABELS,
         y: shiftedY,
         line: {{ width: 2, dash: "dot", color: "#16a34a" }}
@@ -542,13 +590,15 @@ function updateAll() {{
 const umapDiv = document.getElementById("umap-plot");
 updateAll();
 
-umapDiv.on("plotly_click", ev => {{
-  if (ev.points && ev.points.length) {{
-    selectedKey = ev.points[0].customdata;
-    selectedPartnerKey = null;
-    updateAll();
-  }}
-}});
+if (NODES.length) {{
+  umapDiv.on("plotly_click", ev => {{
+    if (ev.points && ev.points.length) {{
+      selectedKey = ev.points[0].customdata;
+      selectedPartnerKey = null;
+      updateAll();
+    }}
+  }});
+}}
 
 document.getElementById("color-by").addEventListener("change", e => {{
   colorBy = e.target.value;
@@ -561,25 +611,40 @@ document.getElementById("threshold-slider").addEventListener("input", e => {{
   updateAll();
 }});
 
-document.getElementById("feature-search").addEventListener("change", e => {{
-  const query = e.target.value.trim().toLowerCase();
-  if (!query) return;
-  const hit = NODES.find(n =>
-    n.id.toLowerCase() === query ||
-    n.id.toLowerCase().includes(query) ||
-    (n.members || []).some(m => m.toLowerCase() === query || m.toLowerCase().includes(query))
-  );
-  if (hit) {{
-    selectedKey = hit.key;
-    selectedPartnerKey = null;
-    updateAll();
+const searchEl = document.getElementById("feature-search");
+const statusEl = document.getElementById("search-status");
+function findNode(q) {{
+  const exact = NODES.find(n => n.id.toLowerCase() === q || (n.members || []).some(m => m.toLowerCase() === q));
+  if (exact) return exact;
+  return NODES.find(n => n.id.toLowerCase().includes(q) || (n.members || []).some(m => m.toLowerCase().includes(q)));
+}}
+function runSearch() {{
+  const raw = searchEl.value.trim();
+  statusEl.textContent = "";
+  if (!raw) return;
+  const hit = findNode(raw.toLowerCase());
+  if (!hit) {{
+    statusEl.textContent = `No module, gene or metabolite matches "${{raw}}".`;
+    return;
   }}
-}});
+  selectedKey = hit.key;
+  selectedPartnerKey = null;
+  statusEl.textContent = `Found in module ${{hit.id}} (${{hit.condition}}).`;
+  updateAll();
+}}
+searchEl.addEventListener("change", runSearch);
+searchEl.addEventListener("keydown", e => {{ if (e.key === "Enter") runSearch(); }});
 
 document.getElementById("reset-btn").addEventListener("click", () => {{
   selectedKey = null;
   selectedPartnerKey = null;
-  document.getElementById("feature-search").value = "";
+  colorBy = "modality";
+  threshold = DATA.default_threshold;
+  document.getElementById("color-by").value = "modality";
+  document.getElementById("threshold-slider").value = threshold.toFixed(2);
+  document.getElementById("threshold-val").textContent = threshold.toFixed(2);
+  searchEl.value = "";
+  statusEl.textContent = "";
   updateAll();
 }});
 </script>
@@ -600,7 +665,14 @@ def build_interactive_umap_views(
     lag_threshold: float = 0.50,
 ) -> Dict[str, str]:
     """Generate standalone synchronous and lag-aware interactive UMAP HTML files."""
+    _require_plotly()  # fail fast, before any file is read
+    sync_threshold = _validate_threshold("sync_threshold", sync_threshold)
+    lag_threshold = _validate_threshold("lag_threshold", lag_threshold)
+
     umap_path = umap_csv or _locate_umap_table(output_prefix)
+    if not os.path.isfile(umap_path):
+        raise FileNotFoundError(f"UMAP coordinates file not found: {umap_path}")
+    print(f"Interactive UMAP: using coordinates from {umap_path}")
     umap_df = pd.read_csv(umap_path)
 
     if transcript_desc is None and os.path.isfile(f"{output_prefix}_RNA_trajectory_descriptors.csv"):
@@ -633,6 +705,10 @@ def build_interactive_umap_views(
     sync_path = f"{output_prefix}_interactive_umap_synchronous.html"
     lag_path = f"{output_prefix}_interactive_umap_lag_aware.html"
 
+    out_dir = os.path.dirname(sync_path)
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+
     with open(sync_path, "w", encoding="utf-8") as fh:
         fh.write(_render_html(payload, "synchronous", sync_threshold, "MATE — Interactive Synchronous UMAP"))
 
@@ -648,16 +724,26 @@ def _cli() -> None:
     )
     parser.add_argument("--prefix", default="MATE", help="Output prefix used in the MATE run.")
     parser.add_argument("--umap_csv", default=None, help="Optional explicit path to UMAP coordinates CSV.")
-    parser.add_argument("--sync_threshold", default=0.50, type=float)
-    parser.add_argument("--lag_threshold", default=0.50, type=float)
+    # Same flag names as the main MATE CLI; the short forms stay as aliases.
+    parser.add_argument(
+        "--umap_sync_threshold", "--sync_threshold", dest="sync_threshold",
+        default=0.50, type=float, help="|Lag0Similarity| threshold (0-1). Default: 0.50.",
+    )
+    parser.add_argument(
+        "--umap_lag_threshold", "--lag_threshold", dest="lag_threshold",
+        default=0.50, type=float, help="|BestLagSimilarity| threshold (0-1). Default: 0.50.",
+    )
     args = parser.parse_args()
 
-    outputs = build_interactive_umap_views(
-        output_prefix=args.prefix,
-        umap_csv=args.umap_csv,
-        sync_threshold=args.sync_threshold,
-        lag_threshold=args.lag_threshold,
-    )
+    try:
+        outputs = build_interactive_umap_views(
+            output_prefix=args.prefix,
+            umap_csv=args.umap_csv,
+            sync_threshold=args.sync_threshold,
+            lag_threshold=args.lag_threshold,
+        )
+    except (ImportError, FileNotFoundError, ValueError) as exc:
+        raise SystemExit(f"ERROR: {exc}")
     print(f"Wrote synchronous HTML: {outputs['synchronous']}")
     print(f"Wrote lag-aware HTML:   {outputs['lag_aware']}")
 

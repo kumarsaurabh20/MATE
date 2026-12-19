@@ -3,7 +3,7 @@
 import argparse
 
 import pandas as pd
-from .interactive_umap import build_interactive_umap_views
+
 from . import __version__
 from .continuous import build_continuous_trajectories
 from .embeddings import (
@@ -49,6 +49,19 @@ def run_dual_omics_mode(options: argparse.Namespace) -> None:
     then occurs at the module trajectory/fingerprint level.
     """
     output_prefix = safe_output_prefix(options.outfile)
+
+    if getattr(options, "interactive_umap", False):
+        # Fail before the long analysis if optional dependencies are missing.
+        from .interactive_umap import _require_plotly
+
+        _require_plotly()
+        try:
+            import umap  # noqa: F401
+        except ImportError as exc:
+            raise ImportError(
+                "--interactive_umap needs umap-learn. Install it with: "
+                'pip install -e ".[umap]"'
+            ) from exc
 
     print("\n" + "=" * 78)
     print(f"MATE v{__version__}")
@@ -521,10 +534,16 @@ def run_dual_omics_mode(options: argparse.Namespace) -> None:
         plot_format=options.plot_format,
     )
     if getattr(options, "interactive_umap", False):
+        from .interactive_umap import build_interactive_umap_views
+
+        interactive_pairs = all_pairs
+        if interactive_pairs.empty:
+            print("NOTE: all-pairs lag table is empty; interactive UMAP uses top pairs only.")
+            interactive_pairs = top_pairs
         try:
             outputs = build_interactive_umap_views(
                 output_prefix=output_prefix,
-                all_pairs=all_pairs if not all_pairs.empty else top_pairs,
+                all_pairs=interactive_pairs,
                 transcript_desc=transcript_desc,
                 metabolite_desc=metabolite_desc,
                 transcript_clusters=transcript_clusters,
@@ -532,10 +551,14 @@ def run_dual_omics_mode(options: argparse.Namespace) -> None:
                 sync_threshold=options.umap_sync_threshold,
                 lag_threshold=options.umap_lag_threshold,
             )
-            print(f"Saved interactive synchronous UMAP: {outputs['synchronous']}")
-            print(f"Saved interactive lag-aware UMAP:   {outputs['lag_aware']}")
+        except ImportError:
+            raise  # missing optional dependency: must not be silent
         except Exception as exc:
             print(f"WARNING: interactive UMAP generation failed: {exc}")
+        else:
+            print(f"Saved interactive synchronous UMAP: {outputs['synchronous']}")
+            print(f"Saved interactive lag-aware UMAP:   {outputs['lag_aware']}")
+
     # Optional Granger predictive directionality. IMPORTANT: only ORIGINAL
     # measured trajectory points are used; continuous/interpolated grids are excluded.
     if options.granger:
