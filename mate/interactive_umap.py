@@ -201,8 +201,9 @@ def _prepare_payload(
         m_col = _find_first_column(all_pairs, ["MetaboliteModule", "MET_Module"])
         if r_col and m_col:
             for _, row in all_pairs.iterrows():
-                def _edge_float(name: str, default: float = 0.0) -> float:
-                    col = _find_first_column(all_pairs, [name])
+                def _edge_float(name, default: float = 0.0) -> float:
+                    candidates = name if isinstance(name, (list, tuple)) else [name]
+                    col = _find_first_column(all_pairs, candidates)
                     if col and pd.notna(row[col]):
                         try:
                             return round(float(row[col]), 4)
@@ -216,7 +217,7 @@ def _prepare_payload(
                         "condition": str(row[c_col]).strip() if c_col and pd.notna(row[c_col]) else "All",
                         "rna": str(row[r_col]).strip(),
                         "met": str(row[m_col]).strip(),
-                        "lag0": _edge_float("Lag0Similarity"),
+                        "lag0": _edge_float(["Similarity_Lag0", "Lag0Similarity"]),
                         "best_lag_sim": _edge_float("BestLagSimilarity"),
                         "best_lag_steps": int(round(_edge_float("BestLagSteps", 0.0))),
                         "best_lag_time": _edge_float("BestLagTimeMedian"),

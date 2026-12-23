@@ -66,7 +66,7 @@ def make_inputs(n_rna=1, n_met=1, members=None):
                     "Condition": "Cf",
                     "TranscriptModule": r,
                     "MetaboliteModule": m,
-                    "Lag0Similarity": 0.62,
+                    "Similarity_Lag0": 0.62,
                     "BestLagSteps": 1,
                     "BestLagTimeMedian": 12.0,
                     "BestLagSimilarity": 0.94,
@@ -137,6 +137,21 @@ def test_each_view_uses_its_own_metric_and_threshold(tmp_path):
     assert data_of(lag_html)["default_threshold"] == 0.6
     assert "|Lag0Similarity|" in sync_html and "|BestLagSimilarity|" not in sync_html
     assert "|BestLagSimilarity|" in lag_html
+
+
+@pytest.mark.parametrize("column_name", ["Similarity_Lag0", "Lag0Similarity"])
+def test_lag0_similarity_column_aliases_are_parsed(tmp_path, column_name):
+    prefix = str(tmp_path / "MATE")
+    inputs = make_inputs()
+    inputs["all_pairs"] = inputs["all_pairs"].rename(
+        columns={"Similarity_Lag0": column_name}
+    )
+    write_umap(prefix, inputs)
+
+    outputs = build(prefix, inputs)
+    payload = data_of(read(outputs["synchronous"]))
+
+    assert payload["edges"][0]["lag0"] == pytest.approx(0.62)
 
 
 def test_sign_convention_is_stated_in_both_views(tmp_path):
