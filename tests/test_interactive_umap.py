@@ -1,3 +1,4 @@
+
 """Tests for the dual synchronous / lag-aware interactive UMAP HTML viewers."""
 
 import json
@@ -24,6 +25,7 @@ def make_inputs(n_rna=1, n_met=1, members=None):
     rna_ids = [f"RNA_{i + 1}" for i in range(n_rna)]
     met_ids = [f"MET_{i + 1}" for i in range(n_met)]
     ids = rna_ids + met_ids
+
     umap_df = pd.DataFrame(
         {
             "ID": ids,
@@ -52,12 +54,27 @@ def make_inputs(n_rna=1, n_met=1, members=None):
         )
 
     members = members or {}
+
     rna_clusters = pd.DataFrame(
-        {"ID": rna_ids, "Members": [members.get(i, f"Solyc{n:02d}g000010.1") for n, i in enumerate(rna_ids)]}
+        {
+            "ID": rna_ids,
+            "Members": [
+                members.get(i, f"Solyc{n:02d}g000010.1")
+                for n, i in enumerate(rna_ids)
+            ],
+        }
     )
+
     met_clusters = pd.DataFrame(
-        {"ID": met_ids, "Members": [members.get(i, f"M{n}T100") for n, i in enumerate(met_ids)]}
+        {
+            "ID": met_ids,
+            "Members": [
+                members.get(i, f"M{n}T100")
+                for n, i in enumerate(met_ids)
+            ],
+        }
     )
+
     rows = []
     for r in rna_ids:
         for m in met_ids:
@@ -75,6 +92,7 @@ def make_inputs(n_rna=1, n_met=1, members=None):
                     "RelationshipType": "Transcriptomics_leads",
                 }
             )
+
     return dict(
         umap_df=umap_df,
         all_pairs=pd.DataFrame(rows),
@@ -112,14 +130,23 @@ def data_of(html):
 # --------------------------------------------------------------------------
 def test_build_interactive_umap_views_creates_both_htmls(tmp_path):
     prefix = str(tmp_path / "MATE")
-    inputs = make_inputs(members={"RNA_1": "Solyc12g100270.1,Solyc12g100260.1"})
+    inputs = make_inputs(
+        members={"RNA_1": "Solyc12g100270.1,Solyc12g100260.1"}
+    )
     write_umap(prefix, inputs)
 
     outputs = build(prefix, inputs, sync_threshold=0.5, lag_threshold=0.6)
 
-    assert outputs["synchronous"] == f"{prefix}_interactive_umap_synchronous.html"
-    assert outputs["lag_aware"] == f"{prefix}_interactive_umap_lag_aware.html"
-    sync_html, lag_html = read(outputs["synchronous"]), read(outputs["lag_aware"])
+    assert outputs["synchronous"] == (
+        f"{prefix}_interactive_umap_synchronous.html"
+    )
+    assert outputs["lag_aware"] == (
+        f"{prefix}_interactive_umap_lag_aware.html"
+    )
+
+    sync_html = read(outputs["synchronous"])
+    lag_html = read(outputs["lag_aware"])
+
     assert "Solyc12g100270.1" in sync_html
     assert '"mode": "synchronous"' in sync_html
     assert '"mode": "lag_aware"' in lag_html
@@ -130,24 +157,35 @@ def test_each_view_uses_its_own_metric_and_threshold(tmp_path):
     prefix = str(tmp_path / "MATE")
     inputs = make_inputs()
     write_umap(prefix, inputs)
-    outputs = build(prefix, inputs, sync_threshold=0.5, lag_threshold=0.6)
-    sync_html, lag_html = read(outputs["synchronous"]), read(outputs["lag_aware"])
+
+    outputs = build(
+        prefix, inputs, sync_threshold=0.5, lag_threshold=0.6
+    )
+
+    sync_html = read(outputs["synchronous"])
+    lag_html = read(outputs["lag_aware"])
 
     assert data_of(sync_html)["default_threshold"] == 0.5
     assert data_of(lag_html)["default_threshold"] == 0.6
-    assert "|Lag0Similarity|" in sync_html and "|BestLagSimilarity|" not in sync_html
+    assert "|Lag0Similarity|" in sync_html
+    assert "|BestLagSimilarity|" not in sync_html
     assert "|BestLagSimilarity|" in lag_html
 
 
-@pytest.mark.parametrize("column_name", ["Similarity_Lag0", "Lag0Similarity"])
-def test_lag0_similarity_column_aliases_are_parsed(tmp_path, column_name):
+@pytest.mark.parametrize(
+    "column_name", ["Similarity_Lag0", "Lag0Similarity"]
+)
+def test_lag0_similarity_column_aliases_are_parsed(
+    tmp_path, column_name
+):
     prefix = str(tmp_path / "MATE")
     inputs = make_inputs()
+
     inputs["all_pairs"] = inputs["all_pairs"].rename(
         columns={"Similarity_Lag0": column_name}
     )
-    write_umap(prefix, inputs)
 
+    write_umap(prefix, inputs)
     outputs = build(prefix, inputs)
     payload = data_of(read(outputs["synchronous"]))
 
@@ -158,17 +196,24 @@ def test_sign_convention_is_stated_in_both_views(tmp_path):
     prefix = str(tmp_path / "MATE")
     inputs = make_inputs()
     write_umap(prefix, inputs)
+
     outputs = build(prefix, inputs)
+
     for path in outputs.values():
-        assert "positive lag = transcriptomics leads metabolomics" in read(path)
+        assert (
+            "positive lag = transcriptomics leads metabolomics"
+            in read(path)
+        )
 
 
 def test_outputs_are_deterministic(tmp_path):
     prefix = str(tmp_path / "MATE")
     inputs = make_inputs()
     write_umap(prefix, inputs)
+
     first = {k: read(v) for k, v in build(prefix, inputs).items()}
     second = {k: read(v) for k, v in build(prefix, inputs).items()}
+
     assert first == second
 
 
@@ -176,13 +221,68 @@ def test_six_module_example_has_all_nodes_and_edges(tmp_path):
     prefix = str(tmp_path / "falcarindiol")
     inputs = make_inputs(n_rna=3, n_met=3)
     write_umap(prefix, inputs)
+
     outputs = build(prefix, inputs)
+
     for path in outputs.values():
         payload = data_of(read(path))
         assert len(payload["nodes"]) == 6
         assert len(payload["edges"]) == 9
         assert payload["time_labels"] == ["12", "24", "48"]
-        assert all(len(n["trajectory"]) == 3 for n in payload["nodes"])
+        assert all(
+            len(node["trajectory"]) == 3
+            for node in payload["nodes"]
+        )
+
+
+def test_condition_suffixed_umap_ids_match_base_edge_ids_and_members(
+    tmp_path,
+):
+    prefix = str(tmp_path / "MATE")
+    inputs = make_inputs()
+
+    # Reproduce the actual data format:
+    # UMAP IDs contain the condition suffix; edge IDs do not.
+    inputs["umap_df"]["ID"] = (
+        inputs["umap_df"]["ID"] + "::Cf"
+    )
+
+    # The UMAP table itself contains the member lists.
+    inputs["umap_df"]["Members"] = [
+        "gene_a gene_b",
+        "metabolite_a metabolite_b",
+    ]
+
+    write_umap(prefix, inputs)
+    outputs = build(prefix, inputs)
+
+    sync_html = read(outputs["synchronous"])
+    payload = data_of(sync_html)
+
+    rna_node = payload["nodes"][0]
+    met_node = payload["nodes"][1]
+
+    assert rna_node["id"] == "RNA_1::Cf"
+    assert rna_node["module_id"] == "RNA_1"
+    assert rna_node["members"] == ["gene_a", "gene_b"]
+
+    assert met_node["id"] == "MET_1::Cf"
+    assert met_node["module_id"] == "MET_1"
+    assert met_node["members"] == ["metabolite_a", "metabolite_b"]
+
+    assert payload["edges"][0]["rna"] == "RNA_1"
+    assert payload["edges"][0]["met"] == "MET_1"
+
+    # Verify that the generated JavaScript matches edges using base IDs
+    # and resolves the partner within the same condition.
+    assert (
+        "e.rna === node.module_id || e.met === node.module_id"
+        in sync_html
+    )
+    assert (
+        "n.module_id === partnerId && n.condition === node.condition"
+        in sync_html
+    )
 
 
 @pytest.mark.parametrize("threshold", [0.0, 1.0])
@@ -190,15 +290,27 @@ def test_boundary_thresholds_are_accepted(tmp_path, threshold):
     prefix = str(tmp_path / "MATE")
     inputs = make_inputs()
     write_umap(prefix, inputs)
-    outputs = build(prefix, inputs, sync_threshold=threshold, lag_threshold=threshold)
-    assert data_of(read(outputs["synchronous"]))["default_threshold"] == threshold
+
+    outputs = build(
+        prefix,
+        inputs,
+        sync_threshold=threshold,
+        lag_threshold=threshold,
+    )
+
+    assert (
+        data_of(read(outputs["synchronous"]))["default_threshold"]
+        == threshold
+    )
 
 
 def test_empty_pairs_still_writes_viewers(tmp_path):
     prefix = str(tmp_path / "MATE")
     inputs = make_inputs()
     write_umap(prefix, inputs)
+
     outputs = build(prefix, inputs, all_pairs=pd.DataFrame())
+
     assert data_of(read(outputs["lag_aware"]))["edges"] == []
 
 
@@ -206,20 +318,36 @@ def test_module_without_descriptor_has_empty_trajectory(tmp_path):
     prefix = str(tmp_path / "MATE")
     inputs = make_inputs(n_rna=2, n_met=1)
     write_umap(prefix, inputs)
-    inputs["transcript_desc"] = inputs["transcript_desc"].iloc[:1]  # RNA_2 has no descriptor
+
+    inputs["transcript_desc"] = inputs["transcript_desc"].iloc[:1]
+
     outputs = build(prefix, inputs)
-    nodes = {n["id"]: n for n in data_of(read(outputs["synchronous"]))["nodes"]}
+    nodes = {
+        n["id"]: n
+        for n in data_of(read(outputs["synchronous"]))["nodes"]
+    }
+
     assert nodes["RNA_2"]["trajectory"] == []
     assert nodes["RNA_2"]["pattern"] == "UP_UP"
 
 
 def test_member_ids_cannot_break_out_of_the_script_tag(tmp_path):
     prefix = str(tmp_path / "MATE")
-    inputs = make_inputs(members={"RNA_1": "evil</script><b>x"})
+    inputs = make_inputs(
+        members={"RNA_1": "evil</script><b>x"}
+    )
     write_umap(prefix, inputs)
+
     html = read(build(prefix, inputs)["synchronous"])
+
     assert "evil</script>" not in html
-    members = [m for n in data_of(html)["nodes"] for m in n["members"]]
+
+    members = [
+        member
+        for node in data_of(html)["nodes"]
+        for member in node["members"]
+    ]
+
     assert "evil</script><b>x" in members
 
 
@@ -227,35 +355,59 @@ def test_reads_everything_from_disk_when_only_prefix_is_given(tmp_path):
     prefix = str(tmp_path / "MATE")
     inputs = make_inputs()
     write_umap(prefix, inputs)
-    inputs["transcript_desc"].to_csv(f"{prefix}_RNA_trajectory_descriptors.csv", index=False)
-    inputs["metabolite_desc"].to_csv(f"{prefix}_MET_trajectory_descriptors.csv", index=False)
-    inputs["transcript_clusters"].to_csv(f"{prefix}_RNA_modules.csv", index=False)
-    inputs["metabolite_clusters"].to_csv(f"{prefix}_MET_modules.csv", index=False)
-    inputs["all_pairs"].to_csv(f"{prefix}_cross_omics_lag_all_pairs.csv", index=False)
+
+    inputs["transcript_desc"].to_csv(
+        f"{prefix}_RNA_trajectory_descriptors.csv", index=False
+    )
+    inputs["metabolite_desc"].to_csv(
+        f"{prefix}_MET_trajectory_descriptors.csv", index=False
+    )
+    inputs["transcript_clusters"].to_csv(
+        f"{prefix}_RNA_modules.csv", index=False
+    )
+    inputs["metabolite_clusters"].to_csv(
+        f"{prefix}_MET_modules.csv", index=False
+    )
+    inputs["all_pairs"].to_csv(
+        f"{prefix}_cross_omics_lag_all_pairs.csv", index=False
+    )
 
     outputs = build_interactive_umap_views(output_prefix=prefix)
     payload = data_of(read(outputs["lag_aware"]))
-    assert len(payload["edges"]) == 1 and payload["nodes"][0]["members"]
+
+    assert len(payload["edges"]) == 1
+    assert payload["nodes"][0]["members"]
 
 
 # --------------------------------------------------------------------------
 # errors and edge cases
 # --------------------------------------------------------------------------
 def test_missing_umap_file_gives_clear_error(tmp_path):
-    with pytest.raises(FileNotFoundError, match="UMAP coordinates"):
-        build_interactive_umap_views(output_prefix=str(tmp_path / "nothing"))
+    with pytest.raises(
+        FileNotFoundError, match="UMAP coordinates"
+    ):
+        build_interactive_umap_views(
+            output_prefix=str(tmp_path / "nothing")
+        )
 
 
 def test_explicit_umap_csv_that_does_not_exist(tmp_path):
     with pytest.raises(FileNotFoundError, match="not found"):
         build_interactive_umap_views(
-            output_prefix=str(tmp_path / "MATE"), umap_csv=str(tmp_path / "missing.csv")
+            output_prefix=str(tmp_path / "MATE"),
+            umap_csv=str(tmp_path / "missing.csv"),
         )
 
 
 def test_umap_table_without_coordinate_columns(tmp_path):
     prefix = str(tmp_path / "MATE")
-    pd.DataFrame({"ID": ["RNA_1"], "foo": [1]}).to_csv(f"{prefix}_joint_umap_coordinates.csv", index=False)
+
+    pd.DataFrame(
+        {"ID": ["RNA_1"], "foo": [1]}
+    ).to_csv(
+        f"{prefix}_joint_umap_coordinates.csv", index=False
+    )
+
     with pytest.raises(ValueError, match="missing required"):
         build_interactive_umap_views(output_prefix=prefix)
 
@@ -263,41 +415,77 @@ def test_umap_table_without_coordinate_columns(tmp_path):
 def test_continuous_grid_embedding_is_never_picked(tmp_path):
     prefix = str(tmp_path / "MATE")
     inputs = make_inputs()
-    inputs["umap_df"].to_csv(f"{prefix}_continuous_joint_umap_embedding.csv", index=False)
+
+    inputs["umap_df"].to_csv(
+        f"{prefix}_continuous_joint_umap_embedding.csv",
+        index=False,
+    )
+
     with pytest.raises(FileNotFoundError):
         iu._locate_umap_table(prefix)
-    inputs["umap_df"].to_csv(f"{prefix}_joint_umap_embedding.csv", index=False)
-    assert iu._locate_umap_table(prefix).endswith("MATE_joint_umap_embedding.csv")
+
+    inputs["umap_df"].to_csv(
+        f"{prefix}_joint_umap_embedding.csv", index=False
+    )
+
+    assert iu._locate_umap_table(prefix).endswith(
+        "MATE_joint_umap_embedding.csv"
+    )
 
 
-@pytest.mark.parametrize("bad", [-0.1, 1.5, float("nan"), "abc", None])
-@pytest.mark.parametrize("which", ["sync_threshold", "lag_threshold"])
+@pytest.mark.parametrize(
+    "bad", [-0.1, 1.5, float("nan"), "abc", None]
+)
+@pytest.mark.parametrize(
+    "which", ["sync_threshold", "lag_threshold"]
+)
 def test_invalid_thresholds_are_rejected(tmp_path, which, bad):
     prefix = str(tmp_path / "MATE")
     inputs = make_inputs()
     write_umap(prefix, inputs)
+
     with pytest.raises(ValueError, match=which):
         build(prefix, inputs, **{which: bad})
-    assert not os.path.exists(f"{prefix}_interactive_umap_synchronous.html")
+
+    assert not os.path.exists(
+        f"{prefix}_interactive_umap_synchronous.html"
+    )
 
 
-def test_missing_plotly_raises_clear_import_error(tmp_path, monkeypatch):
+def test_missing_plotly_raises_clear_import_error(
+    tmp_path, monkeypatch
+):
     prefix = str(tmp_path / "MATE")
     inputs = make_inputs()
     write_umap(prefix, inputs)
-    monkeypatch.setitem(sys.modules, "plotly", None)  # makes `import plotly` fail
-    monkeypatch.delitem(sys.modules, "plotly.offline", raising=False)
-    with pytest.raises(ImportError, match=re.escape('pip install -e ".[interactive]"')):
+
+    monkeypatch.setitem(sys.modules, "plotly", None)
+    monkeypatch.delitem(
+        sys.modules, "plotly.offline", raising=False
+    )
+
+    with pytest.raises(
+        ImportError,
+        match=re.escape('pip install -e ".[interactive]"'),
+    ):
         build(prefix, inputs)
-    assert not os.path.exists(f"{prefix}_interactive_umap_synchronous.html")
+
+    assert not os.path.exists(
+        f"{prefix}_interactive_umap_synchronous.html"
+    )
 
 
 def test_nan_member_cell_is_tolerated(tmp_path):
     prefix = str(tmp_path / "MATE")
     inputs = make_inputs()
+
     inputs["transcript_clusters"].loc[0, "Members"] = math.nan
     write_umap(prefix, inputs)
-    nodes = data_of(read(build(prefix, inputs)["synchronous"]))["nodes"]
+
+    nodes = data_of(
+        read(build(prefix, inputs)["synchronous"])
+    )["nodes"]
+
     assert nodes[0]["members"] == []
 
 
@@ -305,45 +493,95 @@ def test_nan_member_cell_is_tolerated(tmp_path):
 # command-line interfaces
 # --------------------------------------------------------------------------
 REQUIRED_ARGS = [
-    "--transcriptomics_table", "r.csv", "--metabolomics_table", "m.csv",
-    "--transcriptomics_db", "r.sqlite", "--metabolomics_db", "m.sqlite",
+    "--transcriptomics_table", "r.csv",
+    "--metabolomics_table", "m.csv",
+    "--transcriptomics_db", "r.sqlite",
+    "--metabolomics_db", "m.sqlite",
     "-m", "meta.csv",
 ]
 
 
 def test_main_cli_defaults_and_flags():
     args = get_args(REQUIRED_ARGS)
+
     assert args.interactive_umap is False
-    assert args.umap_sync_threshold == 0.5 and args.umap_lag_threshold == 0.5
-    args = get_args(REQUIRED_ARGS + ["--interactive_umap", "--umap_sync_threshold", "0.7", "--umap_lag_threshold", "0.3"])
-    assert args.interactive_umap and args.umap_sync_threshold == 0.7 and args.umap_lag_threshold == 0.3
+    assert args.umap_sync_threshold == 0.5
+    assert args.umap_lag_threshold == 0.5
+
+    args = get_args(
+        REQUIRED_ARGS
+        + [
+            "--interactive_umap",
+            "--umap_sync_threshold", "0.7",
+            "--umap_lag_threshold", "0.3",
+        ]
+    )
+
+    assert args.interactive_umap
+    assert args.umap_sync_threshold == 0.7
+    assert args.umap_lag_threshold == 0.3
 
 
-@pytest.mark.parametrize("flag", ["--umap_sync_threshold", "--umap_lag_threshold"])
-@pytest.mark.parametrize("bad", ["7", "-1", "nan", "abc"])
+@pytest.mark.parametrize(
+    "flag", ["--umap_sync_threshold", "--umap_lag_threshold"]
+)
+@pytest.mark.parametrize(
+    "bad", ["7", "-1", "nan", "abc"]
+)
 def test_main_cli_rejects_bad_thresholds(flag, bad):
     with pytest.raises(SystemExit):
         get_args(REQUIRED_ARGS + [flag, bad])
 
 
-@pytest.mark.parametrize("sync_flag,lag_flag", [
-    ("--umap_sync_threshold", "--umap_lag_threshold"),
-    ("--sync_threshold", "--lag_threshold"),
-])
-def test_standalone_cli_accepts_both_flag_spellings(tmp_path, monkeypatch, capsys, sync_flag, lag_flag):
+@pytest.mark.parametrize(
+    "sync_flag,lag_flag",
+    [
+        ("--umap_sync_threshold", "--umap_lag_threshold"),
+        ("--sync_threshold", "--lag_threshold"),
+    ],
+)
+def test_standalone_cli_accepts_both_flag_spellings(
+    tmp_path, monkeypatch, capsys, sync_flag, lag_flag
+):
     prefix = str(tmp_path / "MATE")
     inputs = make_inputs()
     write_umap(prefix, inputs)
-    monkeypatch.setattr(sys, "argv", ["interactive_umap", "--prefix", prefix, sync_flag, "0.4", lag_flag, "0.8"])
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "interactive_umap",
+            "--prefix", prefix,
+            sync_flag, "0.4",
+            lag_flag, "0.8",
+        ],
+    )
+
     iu._cli()
     out = capsys.readouterr().out
+
     assert f"{prefix}_interactive_umap_synchronous.html" in out
     assert f"{prefix}_interactive_umap_lag_aware.html" in out
-    assert data_of(read(f"{prefix}_interactive_umap_lag_aware.html"))["default_threshold"] == 0.8
+
+    assert (
+        data_of(read(f"{prefix}_interactive_umap_lag_aware.html"))[
+            "default_threshold"
+        ]
+        == 0.8
+    )
 
 
-def test_standalone_cli_reports_errors_without_traceback(tmp_path, monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["interactive_umap", "--prefix", str(tmp_path / "none")])
+def test_standalone_cli_reports_errors_without_traceback(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["interactive_umap", "--prefix", str(tmp_path / "none")],
+    )
+
     with pytest.raises(SystemExit) as exc:
         iu._cli()
+
     assert "UMAP coordinates" in str(exc.value)

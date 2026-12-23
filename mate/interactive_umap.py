@@ -121,6 +121,7 @@ def _prepare_payload(
     cond_col = _find_first_column(umap_df, ["condition", "Condition"])
     mod_col = _find_first_column(umap_df, ["modality", "Modality", "Omics"])
     pat_col = _find_first_column(umap_df, ["Pattern", "ResponseStatePattern"])
+    members_col = _find_first_column(umap_df, ["Members", "members", "Features", "features"])
 
     # Index descriptors by (ID, condition) and fallback by ID
     desc_frames = [d for d in (transcript_desc, metabolite_desc) if d is not None and not d.empty]
@@ -149,7 +150,13 @@ def _prepare_payload(
             if mod_col and pd.notna(row[mod_col])
             else ("Transcriptomics" if mid.startswith("RNA") else "Metabolomics")
         )
-        desc = desc_by_key.get((mid, cond), desc_by_id.get(mid))
+        # UMAP IDs may append the condition, while cross-omics edge IDs do not.
+        module_id = mid
+        condition_suffix = f"::{cond}"
+        if cond != "All" and mid.endswith(condition_suffix):
+            module_id = mid[:-len(condition_suffix)]
+
+        desc = desc_by_key.get((mid, cond), desc_by_id.get(module_id, desc_by_id.get(mid)))
 
         pattern = (
             str(row[pat_col])
@@ -176,6 +183,7 @@ def _prepare_payload(
                 "key": f"{mid}||{cond}",
                 "idx": int(idx),
                 "id": mid,
+                "module_id": module_id,
                 "condition": cond,
                 "modality": modality,
                 "x": round(float(row[x_col]), 5),
@@ -189,7 +197,11 @@ def _prepare_payload(
                     if desc is not None and "ResponseTiming" in desc and pd.notna(desc["ResponseTiming"])
                     else "N/A"
                 ),
-                "members": member_lookup.get(mid, []),
+                "members": (
+                    _parse_members(row[members_col])
+                    if members_col and pd.notna(row[members_col]) and _parse_members(row[members_col])
+                    else member_lookup.get(module_id, member_lookup.get(mid, []))
+                ),
                 "trajectory": traj_vals,
             }
         )
@@ -383,6 +395,18 @@ let threshold = DATA.default_threshold;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}}[c]));
 const nodeByKey = new Map(NODES.map(n => [n.key, n]));
 
+function getPartnerModuleId(edge, node) {{
+  return edge.rna === node.module_id ? edge.met : edge.rna;
+}}
+
+function getPartnerNodeKey(edge, node) {{
+  const partnerId = getPartnerModuleId(edge, node);
+  const partner = NODES.find(
+    n => n.module_id === partnerId && n.condition === node.condition
+  );
+  return partner ? partner.key : null;
+}}
+
 // Populate search datalist with module IDs and all unique gene/metabolite members
 const datalist = document.getElementById("feature-list");
 const seenTerms = new Set();
@@ -407,7 +431,7 @@ function getRelatedEdges(node) {{
   if (!node) return [];
   return EDGES.filter(e => {{
     if (e.condition !== node.condition && node.condition !== "All" && e.condition !== "All") return false;
-    const isMatch = (e.rna === node.id || e.met === node.id);
+    const isMatch = (e.rna === node.module_id || e.met === node.module_id);
     if (!isMatch) return false;
     const score = MODE === "lag_aware" ? Math.abs(e.best_lag_sim) : Math.abs(e.lag0);
     return score >= threshold;
@@ -425,10 +449,9 @@ function renderUMAP() {{
   }}
   const selectedNode = selectedKey ? nodeByKey.get(selectedKey) : null;
   const relEdges = getRelatedEdges(selectedNode);
-  const relKeys = new Set(relEdges.map(e => {{
-    const partnerId = e.rna === selectedNode.id ? e.met : e.rna;
-    return `${{partnerId}}||${{selectedNode.condition}}`;
-  }}));
+  const relKeys = new Set(
+    relEdges.map(e => getPartnerNodeKey(e, selectedNode)).filter(Boolean)
+  );
 
   const groups = new Map();
   NODES.forEach(n => {{
@@ -496,15 +519,15 @@ function renderSummaryAndTrajectory() {{
     return;
   }}
 
-  if (!selectedPartnerKey || !relEdges.some(e => `${{e.rna === node.id ? e.met : e.rna}}||${{node.condition}}` === selectedPartnerKey)) {{
-    const topEdge = relEdges[0];
-    selectedPartnerKey = `${{topEdge.rna === node.id ? topEdge.met : topEdge.rna}}||${{node.condition}}`;
+  if (!selectedPartnerKey || !relEdges.some(e => getPartnerNodeKey(e, node) === selectedPartnerKey)) {{
+    selectedPartnerKey = getPartnerNodeKey(relEdges[0], node);
   }}
 
   let activeEdge = relEdges[0];
   relEdges.forEach(e => {{
-    const partnerId = e.rna === node.id ? e.met : e.rna;
-    const pKey = `${{partnerId}}||${{node.condition}}`;
+    const partnerId = getPartnerModuleId(e, node);
+    const pKey = getPartnerNodeKey(e, node);
+    if (!pKey) return;
     const tr = document.createElement("tr");
     tr.className = "clickable" + (pKey === selectedPartnerKey ? " active-row" : "");
     if (pKey === selectedPartnerKey) activeEdge = e;
