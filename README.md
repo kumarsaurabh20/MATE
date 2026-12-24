@@ -332,6 +332,8 @@ Interactive offline HTML viewers (requires the `interactive` extra):
 
 Enabling `--interactive_umap` automatically runs UMAP (if not already selected) and writes two standalone offline HTML files (synchronous and lag-aware). You can also build them from an existing run without recomputing:
 
+See the [interactive UMAP documentation](docs/interactive_umap.md) and [demo preview](docs/demo/index.html).
+
 ```bash
 python -m mate.interactive_umap --prefix MATE
 ```
