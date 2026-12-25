@@ -7,6 +7,15 @@ MATE can generate two standalone, offline HTML visualizations of its joint trans
 
 Both views support module exploration, gene and metabolite searches, and threshold-based highlighting of related modules.
 
+## Live demo
+
+Explore the [interactive UMAP demo](https://kaawtar.github.io/MATE-public/demo/):
+
+- [Synchronous view](https://kaawtar.github.io/MATE-public/demo/synchronous.html)
+- [Lag-aware view](https://kaawtar.github.io/MATE-public/demo/lag-aware.html)
+
+The demo uses illustrative data generated from the bundled Falcarindiol-style example.
+
 ## Installation
 
 Install the optional dependencies:
